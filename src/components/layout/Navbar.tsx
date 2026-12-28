@@ -50,6 +50,7 @@ export function Navbar() {
   const navItems = [
     { to: '/', label: t.navHome, match: (p: string) => p === '/' },
     { to: '/products', label: t.navProducts, badge: 'NEW', match: (p: string) => p.startsWith('/products') },
+    { to: '/osint', label: 'OSINT', match: (p: string) => p.startsWith('/osint') },
     { to: '/about', label: t.navAbout, match: (p: string) => p === '/about' },
     { to: '/faq', label: t.navFaq, match: (p: string) => p === '/faq' },
     { to: '/contact', label: t.navContact, match: (p: string) => p === '/contact' },

@@ -7,7 +7,10 @@ export function Footer() {
   const columns = [
     {
       heading: 'Platform',
-      links: [{ label: 'All Solutions', to: '/products' }],
+      links: [
+        { label: 'All Solutions', to: '/products' },
+        { label: 'OSINT Services', to: '/osint' },
+      ],
     },
     {
       heading: 'Company',
@@ -21,6 +24,7 @@ export function Footer() {
       heading: 'Legal',
       links: [
         { label: 'Terms of Service', to: '/terms' },
+        { label: 'OSINT Terms', to: '/osint-terms' },
         { label: 'Reseller Terms', to: '/reseller-terms' },
         { label: 'Privacy Policy', to: '/privacy' },
       ],
@@ -29,6 +33,7 @@ export function Footer() {
       heading: 'Help',
       links: [
         { label: 'FAQ', to: '/faq' },
+        { label: 'OSINT Docs', to: '/osint-docs' },
         { label: 'Community Rules', to: '/rules' },
         { label: 'Client Rules', to: '/client-rules' },
       ],

@@ -958,4 +958,150 @@ export const LEGAL_DOCUMENTS: Record<string, LegalDocument> = {
       },
     ],
   },
+  'osint-terms': {
+    slug: 'osint-terms',
+    badge: 'OSINT legal agreement',
+    title: 'OSINT Terms & Acceptable Use',
+    subtitle:
+      'Binding terms, lawful-use obligations, scope limitations, and zero-tolerance prohibitions governing all ArjunXCorporation open-source intelligence services.',
+    updatedAt: 'December 28, 2026',
+    sections: [
+      {
+        number: '01',
+        title: 'Scope & Open-Source Definition',
+        paragraphs: [
+          'ArjunXCorporation provides research and defensive analysis derived exclusively from Open-Source Intelligence (OSINT) — meaning information that is publicly available, lawfully indexed, or explicitly authorized for review by the asset owner.',
+          'We do not access private accounts, bypass authentication, exploit vulnerabilities, purchase breached datasets, or use covert or intrusive collection techniques.',
+        ],
+      },
+      {
+        number: '02',
+        title: 'Client Eligibility & Verification',
+        paragraphs: [
+          'By requesting any OSINT service, you represent that you are at least 18 years old (or the age of majority in your jurisdiction), have full legal authority to commission the review, and agree to provide reasonable identity and contact verification prior to engagement acceptance.',
+        ],
+        bullets: [
+          'Requests submitted under false identity or misleading pretext are rejected immediately.',
+          'Asset-owner audits require reasonable proof of ownership or written authorization.',
+        ],
+      },
+      {
+        number: '03',
+        title: 'Lawful Purpose Representation',
+        paragraphs: [
+          'You agree to use any deliverable solely for lawful, legitimate purposes such as brand protection, fraud prevention, corporate public due diligence, defensive risk review, or evidence preservation for authorized legal/abuse reporting.',
+          'You remain solely responsible for compliance with all applicable local, national, and international laws in your jurisdiction — including privacy, data protection, employment, housing, credit, and anti-harassment laws.',
+        ],
+      },
+      {
+        number: '04',
+        title: 'Prohibited Activities (Zero Tolerance)',
+        paragraphs: [
+          'The following uses are strictly prohibited and result in immediate refusal, termination without refund, and permanent account suspension:',
+        ],
+        bullets: [
+          'Doxxing, stalking, tracking, harassment, extortion, blackmail, defamation, or physical harm.',
+          'Unauthorized access, social engineering, phishing, credential stuffing, or bypassing privacy controls.',
+          'Requesting or distributing non-public, leaked, stolen, or illegally brokered personal data.',
+          'Research targeting minors or facilitating unlawful discrimination or surveillance.',
+          'Using reports for regulated consumer eligibility decisions (credit, tenancy, or employment screening) where prohibited by law.',
+        ],
+      },
+      {
+        number: '05',
+        title: 'Accuracy, Limitations & No Legal Advice',
+        paragraphs: [
+          'Open-source records may be incomplete, outdated, spoofed, or ambiguous. ArjunXCorporation grades findings by confidence level (Verified, Corroborated, Unconfirmed) and explicitly documents unknowns, but does not warrant completeness or absolute accuracy.',
+          'Deliverables are informational research summaries only and do not constitute legal advice, law-enforcement findings, or certified forensic testimony.',
+        ],
+      },
+      {
+        number: '06',
+        title: 'Confidentiality, Data Handling & Retention',
+        paragraphs: [
+          'Client identities, approved scopes, and completed reports are treated as confidential and are never sold, published, or reused across unrelated engagements.',
+          'Working notes and captured public artifacts are retained only as needed and scheduled for purge within 30 days of delivery unless a shorter period or lawful preservation hold is agreed in writing.',
+        ],
+      },
+      {
+        number: '07',
+        title: 'Right to Refuse, Fees & Suspension',
+        paragraphs: [
+          'ArjunXCorporation reserves the sole right to decline, pause, or terminate any engagement at any time — including after intake — if a request raises legal, safety, ethical, or scope-integrity concerns.',
+          'Fees cover research effort and documented methodology, not guaranteed outcomes. Confirmed custom scopes are non-refundable once research has commenced unless otherwise stated in writing.',
+        ],
+      },
+      {
+        number: '08',
+        title: 'Indemnification & Limitation of Liability',
+        paragraphs: [
+          'You agree to indemnify and hold harmless ArjunXCorporation and its contributors from any claims, losses, penalties, or expenses arising from your breach of these Terms, misrepresentation of lawful authority, or misuse of any deliverable.',
+          'To the maximum extent permitted by law, ArjunXCorporation shall not be liable for indirect, incidental, consequential, or punitive damages, and aggregate liability for any engagement shall not exceed the fees paid for that specific engagement.',
+        ],
+      },
+    ],
+  },
+  'osint-docs': {
+    slug: 'osint-docs',
+    badge: 'OSINT documentation',
+    title: 'OSINT Service Documentation',
+    subtitle:
+      'Operational manual detailing intake verification, research methodology, confidence grading, deliverable formatting, and data-retention controls.',
+    updatedAt: 'December 28, 2026',
+    sections: [
+      {
+        number: '01',
+        title: 'Request Intake Checklist',
+        paragraphs: [
+          'To prevent delays during screening, submit the following details via official Contact channels before any research begins:',
+        ],
+        bullets: [
+          'Requester name, verified email address, and organization (if applicable).',
+          'Exact stated lawful purpose and applicable jurisdiction.',
+          'Specific public identifiers in scope (e.g., domain, public brand handle, registered business name).',
+          'Proof of authorization or ownership when requesting defensive footprint audits.',
+          'Desired turnaround window and preferred redaction or retention preferences.',
+        ],
+      },
+      {
+        number: '02',
+        title: 'Source Collection Standards',
+        paragraphs: [
+          'Only passive, open, publicly accessible sources may be queried. Analysts must preserve source URLs, UTC capture timestamps, and unedited visual captures when compiling verifiable findings.',
+        ],
+      },
+      {
+        number: '03',
+        title: 'Confidence Grading Rubric',
+        paragraphs: [
+          'Every material finding is tagged explicitly so downstream reviewers can weigh certainty accurately:',
+        ],
+        bullets: [
+          'Verified — Directly observed on an authoritative primary public source or official record.',
+          'Corroborated — Independently supported by two or more distinct public sources.',
+          'Unconfirmed / Lead — Single-source or inconclusive public indicator; requires independent validation.',
+        ],
+      },
+      {
+        number: '04',
+        title: 'Report Structure & Formatting',
+        paragraphs: [
+          'Standard deliverables follow a four-part structure designed for clarity and auditability:',
+        ],
+        bullets: [
+          'Executive Summary (scope recap, key verified findings, risk summary).',
+          'Structured Findings Table (observations separated from analytical inferences).',
+          'Defensive Recommendations / Next Steps (where applicable).',
+          'Source Appendix & Explicit Limitations (UTC timestamps, URLs, unknowns, redacted fields).',
+        ],
+      },
+      {
+        number: '05',
+        title: 'Storage, Purge & Support',
+        paragraphs: [
+          'Final reports are delivered through private agreed channels. Working artifacts are scheduled for deletion 30 days after final handoff. Clients may request immediate post-delivery deletion at any time by emailing kahararjun537@gmail.com.',
+        ],
+      },
+    ],
+  },
 };

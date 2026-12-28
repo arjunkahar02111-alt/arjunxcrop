@@ -1,7 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpRight, BarChart3, MessageSquareQuote, ShieldCheck, Sparkles, Star } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BarChart3,
+  BookOpen,
+  MessageSquareQuote,
+  Scale,
+  SearchCheck,
+  ShieldCheck,
+  Sparkles,
+  Star,
+} from 'lucide-react';
 import { SITE_CONFIG, TESTIMONIALS, type TestimonialItem } from '../data/siteConfig';
 import { useStore } from '../context/StoreContext';
 import { HeroWordmark } from '../components/effects/HeroWordmark';
@@ -283,7 +294,58 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 3. WHY CHOOSE US */}
+      {/* 3. OSINT SERVICES SPOTLIGHT */}
+      <section id="osint" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-12 sm:px-8">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.5 }}
+        >
+          <SpotlightCard className="flex flex-col items-start justify-between gap-6 border-red-500/25 bg-gradient-to-br from-[#190508]/80 via-[#0d0204]/85 to-[#060102]/90 p-7 sm:p-10 lg:flex-row lg:items-center">
+            <div className="max-w-2xl">
+              <span className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[11px] font-bold tracking-[0.2em] text-red-300 uppercase">
+                <SearchCheck className="h-3.5 w-3.5" />
+                OSINT Services
+              </span>
+              <h2 className="font-display mt-4 text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
+                Authorized <span className="blaze-text-gradient">Open-Source</span> Intelligence
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-zinc-400 sm:text-base">
+                Lawful public-source research, structured documentation, confidence-graded reporting, and
+                strict acceptable-use boundaries for every engagement.
+              </p>
+              <div className="mt-5 flex flex-wrap items-center gap-4 text-xs font-semibold text-zinc-300">
+                <Link
+                  to="/osint-terms"
+                  className="inline-flex items-center gap-1.5 transition hover:text-red-400"
+                >
+                  <Scale className="h-3.5 w-3.5 text-red-400" />
+                  Legal Terms &amp; AUP
+                </Link>
+                <span className="text-zinc-700">·</span>
+                <Link
+                  to="/osint-docs"
+                  className="inline-flex items-center gap-1.5 transition hover:text-red-400"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-red-400" />
+                  Documentation
+                </Link>
+              </div>
+            </div>
+
+            <Link
+              to="/osint"
+              className="btn-crimson btn-shimmer inline-flex shrink-0 items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-white"
+            >
+              Explore OSINT Section
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </SpotlightCard>
+        </motion.div>
+      </section>
+
+      {/* 4. WHY CHOOSE US */}
       <section id="why-us" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
