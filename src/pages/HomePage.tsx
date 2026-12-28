@@ -17,6 +17,8 @@ import { SITE_CONFIG, TESTIMONIALS, type TestimonialItem } from '../data/siteCon
 import { useStore } from '../context/StoreContext';
 import { HeroWordmark } from '../components/effects/HeroWordmark';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { BrandMarquee } from '../components/effects/BrandMarquee';
+import { GuaranteeShowcase } from '../components/ui/GuaranteeShowcase';
 
 function ReviewCard({ item }: { item: TestimonialItem }) {
   return (
@@ -242,6 +244,9 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* Infinite horizontal capability ribbon */}
+      <BrandMarquee />
+
       {/* 2. CUSTOMER REVIEWS MARQUEE */}
       <section id="reviews" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">
         <motion.div
@@ -294,7 +299,10 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 3. OSINT SERVICES SPOTLIGHT */}
+      {/* 3. BUYER PROTECTION & ON-TIME GUARANTEE */}
+      <GuaranteeShowcase />
+
+      {/* 4. OSINT SERVICES SPOTLIGHT */}
       <section id="osint" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-12 sm:px-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}

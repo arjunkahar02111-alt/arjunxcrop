@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import Lenis from 'lenis';
 import { LightRays } from '../effects/LightRays';
 import { EmberParticles } from '../effects/EmberParticles';
+import { CursorAura } from '../effects/CursorAura';
 import { Navbar } from './Navbar';
 import { Footer } from './Footer';
 import { MobileDock } from './MobileDock';
@@ -54,6 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="blaze-grid pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
       <LightRays />
       <EmberParticles />
+      <CursorAura />
       <div className="blaze-grain pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
 
       <Navbar />

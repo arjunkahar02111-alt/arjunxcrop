@@ -7,6 +7,7 @@ import {
   Expand,
   Headset,
   Lock,
+  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
   Star,
@@ -362,6 +363,14 @@ export function ProductDetailPage() {
                 Purchases require an ArjunXCorporation account.
               </p>
             )}
+
+            <Link
+              to="/terms#sec-05"
+              className="mt-4 flex items-center justify-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2 text-[11.5px] font-medium text-emerald-300 transition hover:border-emerald-500/40"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              100% money-back if not delivered on time
+            </Link>
 
             <Link
               to="/contact"

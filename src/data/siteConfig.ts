@@ -836,6 +836,18 @@ export const LEGAL_DOCUMENTS: Record<string, LegalDocument> = {
           'We target 99.9% platform uptime, though scheduled maintenance windows may occur to ship features, harden security, or upgrade infrastructure.',
         ],
       },
+      {
+        number: '05',
+        title: 'On-Time Delivery & Money-Back Guarantee',
+        paragraphs: [
+          'Digital orders confirmed through ArjunXCorporation are backed by our 100% on-time delivery guarantee. If a paid order fails to deliver inside the promised fulfillment window, you are eligible for a full refund.',
+        ],
+        bullets: [
+          'Submit your order number and account email via Discord or kahararjun537@gmail.com to initiate a claim.',
+          'Verified non-delivery refunds are processed back to the original payment method without extra fees.',
+          'This guarantee does not cover completed deliveries that have already been provisioned and accessed.',
+        ],
+      },
     ],
   },
   'reseller-terms': {
