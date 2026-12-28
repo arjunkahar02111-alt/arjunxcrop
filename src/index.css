@@ -735,6 +735,31 @@ body.lightbox-open .mobile-dock-root {
   will-change: transform, filter;
 }
 
+/* Sign-in showcase orbital rings */
+@keyframes ax-ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ax-orbit-ring {
+  animation: ax-ring-spin 26s linear infinite;
+}
+
+.ax-orbit-ring-reverse {
+  animation: ax-ring-spin 34s linear infinite reverse;
+}
+
+/* Tactile focus glow for auth inputs */
+.ax-auth-input:focus-within {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(255, 255, 255, 0.065);
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14), 0 0 24px -10px rgba(239, 68, 68, 0.6);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .motion-user-reduced {
     animation: none !important;
