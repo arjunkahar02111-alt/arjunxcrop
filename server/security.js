@@ -132,6 +132,12 @@ export function generateOrderNumber() {
   return `AX-${y}${m}${d}-${rand}`;
 }
 
+export function normalizeTokens(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.floor(n);
+}
+
 export function safeUser(user) {
   if (!user) return null;
   return {
@@ -140,6 +146,7 @@ export function safeUser(user) {
     email: user.email,
     role: user.role,
     status: user.status || 'active',
+    osintTokens: normalizeTokens(user.osintTokens),
     oauthProvider: user.oauthProvider || null,
     createdAt: user.createdAt,
   };

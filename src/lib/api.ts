@@ -3,6 +3,7 @@ export interface ApiUser {
   name: string;
   email: string;
   role: 'user' | 'admin';
+  osintTokens?: number;
   oauthProvider: string | null;
   createdAt: string;
 }
@@ -22,6 +23,7 @@ export interface ApiAppConfig {
   googleOAuthEnabled: boolean;
   discordWebhookEnabled?: boolean;
   vehicleOsintEnabled?: boolean;
+  osintVehicleCost?: number;
 }
 
 export interface ApiVehicleOsintResponse {
@@ -30,6 +32,8 @@ export interface ApiVehicleOsintResponse {
   cached: boolean;
   fetchedAt: string;
   data: unknown;
+  tokensCharged?: number;
+  remainingTokens?: number;
 }
 
 export interface ApiDiscordCommunity {
@@ -318,6 +322,11 @@ export const api = {
     },
     updateUser: (id: string, payload: { role?: 'user' | 'admin'; status?: 'active' | 'suspended' }) =>
       request<{ user: ApiAdminUserRow }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    adjustUserTokens: (id: string, payload: { delta: number; note?: string }) =>
+      request<{ user: ApiAdminUserRow }>(`/api/admin/users/${encodeURIComponent(id)}/tokens`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),

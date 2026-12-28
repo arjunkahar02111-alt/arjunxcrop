@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Check,
+  Coins,
   Copy,
   KeyRound,
   Loader2,
@@ -158,7 +159,7 @@ export function DashboardPage() {
       </div>
 
       {/* Stats */}
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SpotlightCard className="p-5">
           <p className="flex items-center gap-2 text-xs font-semibold tracking-wider text-zinc-400 uppercase">
             <Package className="h-3.5 w-3.5 text-red-400" /> Orders
@@ -176,6 +177,22 @@ export function DashboardPage() {
             <ShoppingBag className="h-3.5 w-3.5 text-red-400" /> Cart Items
           </p>
           <p className="mt-2 font-display text-3xl font-extrabold text-white">{cartCount}</p>
+        </SpotlightCard>
+        <SpotlightCard className="flex flex-col justify-between p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-xs font-semibold tracking-wider text-zinc-400 uppercase">
+              <Coins className="h-3.5 w-3.5 text-red-400" /> OSINT Tokens
+            </p>
+            <Link
+              to="/osint#vehicle-lookup"
+              className="font-mono text-[10px] font-semibold tracking-wider text-red-400 uppercase transition hover:text-red-300"
+            >
+              Lookup ↗
+            </Link>
+          </div>
+          <p className="mt-2 font-display text-3xl font-extrabold text-white tabular-nums">
+            {user.osintTokens ?? 0}
+          </p>
         </SpotlightCard>
       </div>
 

@@ -32,6 +32,7 @@ import {
   getLoginLockRemainingMs,
   hashPassword,
   hashToken,
+  normalizeTokens,
   randomId,
   recordFailedLogin,
   safeCompare,
@@ -95,7 +96,12 @@ app.use('/api', async (req, res, next) => {
     return next();
   }
   try {
-    await syncDb({ force: req.path.startsWith('/admin') });
+    await syncDb({
+      force:
+        req.path.startsWith('/admin') ||
+        req.path.startsWith('/osint') ||
+        req.path === '/auth/me',
+    });
     return next();
   } catch (err) {
     console.error('[db:sync]', err?.message || err);
@@ -434,6 +440,8 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, status: 'healthy' });
 });
 
+const OSINT_VEHICLE_COST = 10;
+
 app.get('/api/config', (_req, res) => {
   res.json({
     paymentsMode: hasRazorpay() ? 'razorpay' : 'sandbox',
@@ -443,12 +451,13 @@ app.get('/api/config', (_req, res) => {
     googleOAuthEnabled: hasGoogleOAuth(),
     discordWebhookEnabled: hasDiscordWebhook(),
     vehicleOsintEnabled: hasVehicleOsint(),
+    osintVehicleCost: OSINT_VEHICLE_COST,
     storageMode: getActiveStorageMode(),
   });
 });
 
 // ========================
-// OSINT API (Authenticated + Rate-Limited Proxy)
+// OSINT API (Authenticated + Token-Gated + Rate-Limited Proxy)
 // ========================
 const osintVehicleSchema = z.object({
   number: z
@@ -484,6 +493,26 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
     });
   }
 
+  // Never charge tokens while upstream credentials are not configured
+  if (!hasVehicleOsint()) {
+    return res.status(503).json({
+      error: 'Vehicle lookup service is awaiting server configuration.',
+      code: 'OSINT_NOT_CONFIGURED',
+    });
+  }
+
+  // Check current live balance BEFORE calling upstream API
+  const liveUser = readDb().users.find((u) => u.id === req.user.id);
+  const currentBalance = normalizeTokens(liveUser?.osintTokens);
+  if (currentBalance < OSINT_VEHICLE_COST) {
+    return res.status(402).json({
+      error: `Insufficient OSINT tokens. Each lookup costs ${OSINT_VEHICLE_COST} tokens (your balance: ${currentBalance}). Contact an admin to receive tokens.`,
+      code: 'INSUFFICIENT_TOKENS',
+      requiredTokens: OSINT_VEHICLE_COST,
+      remainingTokens: currentBalance,
+    });
+  }
+
   const result = await lookupVehicleOsint(parsed.data.number);
   if (!result.ok) {
     return res.status(result.status || 502).json({
@@ -492,15 +521,34 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
     });
   }
 
-  await mutateDb((db) => {
+  // Atomically deduct 10 tokens ONLY after a successful lookup result
+  const chargeOutcome = await mutateDb((db) => {
+    const target = db.users.find((u) => u.id === req.user.id);
+    if (!target) return { ok: false, remainingTokens: 0 };
+    const latestBalance = normalizeTokens(target.osintTokens);
+    if (latestBalance < OSINT_VEHICLE_COST) {
+      return { ok: false, remainingTokens: latestBalance };
+    }
+    const remainingTokens = latestBalance - OSINT_VEHICLE_COST;
+    target.osintTokens = remainingTokens;
     appendAudit(db, {
-      actorEmail: req.user.email,
+      actorEmail: target.email,
       action: 'osint.vehicle.lookup',
       targetType: 'osint',
       targetId: maskPlate(result.query),
-      summary: `Vehicle OSINT lookup (${maskPlate(result.query)})`,
+      summary: `Vehicle OSINT lookup (${maskPlate(result.query)}) · -${OSINT_VEHICLE_COST} tokens (bal: ${remainingTokens})`,
     });
+    return { ok: true, remainingTokens };
   });
+
+  if (!chargeOutcome.ok) {
+    return res.status(402).json({
+      error: `Insufficient OSINT tokens. Each lookup costs ${OSINT_VEHICLE_COST} tokens (your balance: ${chargeOutcome.remainingTokens}).`,
+      code: 'INSUFFICIENT_TOKENS',
+      requiredTokens: OSINT_VEHICLE_COST,
+      remainingTokens: chargeOutcome.remainingTokens,
+    });
+  }
 
   return res.json({
     ok: true,
@@ -508,6 +556,8 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
     cached: result.cached,
     fetchedAt: result.fetchedAt,
     data: result.data,
+    tokensCharged: OSINT_VEHICLE_COST,
+    remainingTokens: chargeOutcome.remainingTokens,
   });
 });
 
@@ -551,6 +601,7 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
     salt,
     role: email === CONFIG.adminEmail ? 'admin' : 'user',
     status: 'active',
+    osintTokens: 0,
     oauthProvider: null,
     oauthId: null,
     createdAt: new Date().toISOString(),
@@ -1282,6 +1333,16 @@ const adminUserPatchSchema = z.object({
   status: z.enum(['active', 'suspended']).optional(),
 });
 
+const adminUserTokensSchema = z.object({
+  delta: z
+    .number()
+    .int('Token amount must be a whole number.')
+    .refine((v) => v !== 0 && Math.abs(v) <= 100000, {
+      message: 'Token adjustment must be non-zero and within ±100,000.',
+    }),
+  note: z.string().trim().max(160).optional().default(''),
+});
+
 const adminOrderPatchSchema = z.object({
   status: z.enum(['pending', 'paid', 'refunded', 'cancelled']).optional(),
   notes: z.string().trim().max(500).optional(),
@@ -1453,6 +1514,49 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) =>
   return res.json({ user: updated });
 });
 
+app.patch('/api/admin/users/:id/tokens', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminUserTokensSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid token adjustment.',
+    });
+  }
+
+  const targetId = req.params.id;
+  const outcome = await mutateDb((db) => {
+    const target = db.users.find((u) => u.id === targetId);
+    if (!target) return { error: 'User not found.', status: 404 };
+
+    const previous = normalizeTokens(target.osintTokens);
+    const next = previous + parsed.data.delta;
+    if (next < 0) {
+      return {
+        error: `Cannot deduct ${Math.abs(parsed.data.delta)} tokens (user balance is ${previous}).`,
+        status: 400,
+      };
+    }
+
+    target.osintTokens = next;
+    const isGrant = parsed.data.delta > 0;
+    const sign = isGrant ? `+${parsed.data.delta}` : `${parsed.data.delta}`;
+    const noteSuffix = parsed.data.note ? ` · ${parsed.data.note}` : '';
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: isGrant ? 'admin.user.tokens_grant' : 'admin.user.tokens_deduct',
+      targetType: 'user',
+      targetId: target.id,
+      summary: `${isGrant ? 'Granted' : 'Deducted'} OSINT tokens for ${target.email}: ${sign} (${previous} → ${next})${noteSuffix}`,
+    });
+
+    return { user: buildUserRows(db).find((u) => u.id === target.id) };
+  });
+
+  if (outcome.error) {
+    return res.status(outcome.status || 400).json({ error: outcome.error });
+  }
+  return res.json({ user: outcome.user });
+});
+
 app.get('/api/admin/orders', requireAuth, requireAdmin, (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const status = String(req.query.status || 'all').toLowerCase();
@@ -1608,7 +1712,7 @@ app.get('/api/admin/export/:type', requireAuth, requireAdmin, (req, res) => {
   if (type === 'users') {
     const rows = buildUserRows(db);
     csv = toCsv(
-      ['ID', 'Name', 'Email', 'Role', 'Status', 'Provider', 'Orders', 'Total Spent (INR)', 'Licenses', 'Joined At'],
+      ['ID', 'Name', 'Email', 'Role', 'Status', 'Provider', 'OSINT Tokens', 'Orders', 'Total Spent (INR)', 'Licenses', 'Joined At'],
       rows.map((u) => [
         u.id,
         u.name,
@@ -1616,6 +1720,7 @@ app.get('/api/admin/export/:type', requireAuth, requireAdmin, (req, res) => {
         u.role,
         u.status,
         u.oauthProvider || 'email',
+        normalizeTokens(u.osintTokens),
         u.ordersCount,
         u.totalSpentInr,
         u.licensesCount,

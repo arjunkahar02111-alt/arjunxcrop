@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  Coins,
   Copy,
   Download,
   KeyRound,
@@ -77,6 +78,8 @@ export function AdminPage() {
   const [selectedUser, setSelectedUser] = useState<ApiAdminUserRow | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<ApiAdminOrderRow | null>(null);
   const [orderNotesDraft, setOrderNotesDraft] = useState('');
+  const [tokenDeltaDraft, setTokenDeltaDraft] = useState('50');
+  const [tokenNoteDraft, setTokenNoteDraft] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -206,6 +209,38 @@ export function AdminPage() {
       showToast({
         title: 'Update failed',
         description: err instanceof Error ? err.message : 'Unable to update user.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleAdjustTokens = async (target: ApiAdminUserRow, delta: number, note = '') => {
+    if (!Number.isInteger(delta) || delta === 0) {
+      showToast({
+        title: 'Enter a whole number',
+        description: 'Token adjustment must be a non-zero integer (e.g. 50 or -10).',
+        variant: 'error',
+      });
+      return;
+    }
+    setSavingId(target.id);
+    try {
+      const res = await api.admin.adjustUserTokens(target.id, { delta, note });
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? res.user : u)));
+      if (selectedUser?.id === target.id) setSelectedUser(res.user);
+      setTokenNoteDraft('');
+      showToast({
+        title: delta > 0 ? `Granted +${delta} tokens` : `Deducted ${Math.abs(delta)} tokens`,
+        description: `${res.user.email} · Balance: ${res.user.osintTokens ?? 0}`,
+        variant: 'success',
+      });
+      void loadAll();
+    } catch (err) {
+      showToast({
+        title: 'Token update failed',
+        description: err instanceof Error ? err.message : 'Unable to adjust tokens.',
         variant: 'error',
       });
     } finally {
@@ -581,6 +616,7 @@ export function AdminPage() {
                     <th className="px-4 py-3">Provider</th>
                     <th className="px-4 py-3">Role</th>
                     <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Tokens</th>
                     <th className="px-4 py-3">Orders</th>
                     <th className="px-4 py-3">Spent</th>
                     <th className="px-4 py-3">Joined</th>
@@ -625,6 +661,12 @@ export function AdminPage() {
                           )}
                         >
                           {u.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="inline-flex items-center gap-1 font-mono font-bold text-red-200 tabular-nums">
+                          <Coins className="h-3 w-3 text-red-400" />
+                          {u.osintTokens ?? 0}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 font-mono text-zinc-200">{u.ordersCount}</td>
@@ -952,7 +994,7 @@ export function AdminPage() {
               <h3 className="font-display text-xl font-bold text-white">{selectedUser.name}</h3>
               <p className="text-xs text-zinc-400">{selectedUser.email}</p>
 
-              <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
+              <div className="mt-4 grid grid-cols-2 gap-2.5 text-center sm:grid-cols-4">
                 <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
                   <p className="text-[10px] text-zinc-500 uppercase">Orders</p>
                   <p className="mt-1 font-bold text-white">{selectedUser.ordersCount}</p>
@@ -965,6 +1007,80 @@ export function AdminPage() {
                   <p className="text-[10px] text-zinc-500 uppercase">Licenses</p>
                   <p className="mt-1 font-bold text-white">{selectedUser.licensesCount}</p>
                 </div>
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3">
+                  <p className="text-[10px] text-red-300 uppercase">OSINT Tokens</p>
+                  <p className="mt-1 font-mono font-bold text-white tabular-nums">
+                    {selectedUser.osintTokens ?? 0}
+                  </p>
+                </div>
+              </div>
+
+              {/* OSINT Token Wallet Controls */}
+              <div className="mt-4 rounded-2xl border border-white/[0.09] bg-black/40 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-zinc-200 uppercase">
+                    <Coins className="h-3.5 w-3.5 text-red-400" />
+                    OSINT Token Wallet
+                  </p>
+                  <span className="font-mono text-[10px] text-zinc-500 uppercase">
+                    10 tokens / lookup
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {[10, 50, 100, 500].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      disabled={savingId === selectedUser.id}
+                      onClick={() => void handleAdjustTokens(selectedUser, amt, 'Quick admin grant')}
+                      className="rounded-lg border border-red-500/30 bg-red-500/12 px-3 py-1 font-mono text-[11px] font-bold text-red-200 transition hover:border-red-400 hover:bg-red-500/24 disabled:opacity-50"
+                    >
+                      +{amt}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={savingId === selectedUser.id || (selectedUser.osintTokens ?? 0) < 10}
+                    onClick={() => void handleAdjustTokens(selectedUser, -10, 'Admin deduction')}
+                    className="rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1 font-mono text-[11px] font-bold text-zinc-300 transition hover:border-white/25 hover:text-white disabled:opacity-40"
+                  >
+                    -10
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const parsedDelta = Number.parseInt(tokenDeltaDraft.trim(), 10);
+                    void handleAdjustTokens(selectedUser, parsedDelta, tokenNoteDraft.trim());
+                  }}
+                  className="mt-3 flex flex-col gap-2 sm:flex-row"
+                >
+                  <input
+                    type="number"
+                    step={1}
+                    value={tokenDeltaDraft}
+                    onChange={(e) => setTokenDeltaDraft(e.target.value)}
+                    placeholder="e.g. 50 or -20"
+                    className="w-full rounded-xl border border-white/10 bg-black/55 px-3 py-2 font-mono text-xs text-white placeholder-zinc-500 focus:border-red-500/50 focus:outline-none sm:w-28"
+                  />
+                  <input
+                    type="text"
+                    value={tokenNoteDraft}
+                    onChange={(e) => setTokenNoteDraft(e.target.value)}
+                    placeholder="Reason note (optional)"
+                    maxLength={160}
+                    className="flex-1 rounded-xl border border-white/10 bg-black/55 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-red-500/50 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingId === selectedUser.id}
+                    className="btn-crimson shrink-0 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    Apply
+                  </button>
+                </form>
               </div>
 
               {selectedUser.id !== user.id && (

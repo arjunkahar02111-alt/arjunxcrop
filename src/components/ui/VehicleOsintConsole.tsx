@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Car,
   Check,
+  Coins,
   Copy,
   Loader2,
   Lock,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, ApiError, type ApiVehicleOsintResponse } from '../../lib/api';
+import { SITE_CONFIG } from '../../data/siteConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
@@ -77,7 +79,7 @@ function flattenPayload(value: unknown, prefix = '', depth = 0): ParsedField[] {
  * All requests proxy strictly through POST /api/osint/vehicle (server-side env credentials).
  */
 export function VehicleOsintConsole() {
-  const { isAuthenticated, appConfig } = useAuth();
+  const { user, isAuthenticated, appConfig, refreshAuth } = useAuth();
   const { showToast } = useToast();
 
   const [plate, setPlate] = useState('');
@@ -87,6 +89,9 @@ export function VehicleOsintConsole() {
   const [result, setResult] = useState<ApiVehicleOsintResponse | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const lookupCost = appConfig.osintVehicleCost ?? 10;
+  const tokenBalance = user?.osintTokens ?? 0;
+  const hasEnoughTokens = !isAuthenticated || tokenBalance >= lookupCost;
   const normalizedPlate = plate.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const fields = useMemo(() => (result ? flattenPayload(result.data) : []), [result]);
 
@@ -96,6 +101,13 @@ export function VehicleOsintConsole() {
 
     if (!isAuthenticated) {
       setError('Please sign in to run authorized vehicle lookups.');
+      return;
+    }
+
+    if (tokenBalance < lookupCost) {
+      setError(
+        `Insufficient OSINT tokens. Each lookup costs ${lookupCost} tokens (your balance: ${tokenBalance}). Contact an admin to receive tokens.`
+      );
       return;
     }
 
@@ -117,9 +129,10 @@ export function VehicleOsintConsole() {
         acceptedTerms: true,
       });
       setResult(res);
+      await refreshAuth();
       showToast({
         title: 'Lookup complete',
-        description: `Structured record retrieved for ${res.query}.`,
+        description: `-${res.tokensCharged ?? lookupCost} tokens · Remaining: ${res.remainingTokens ?? Math.max(0, tokenBalance - lookupCost)}`,
         variant: 'success',
       });
     } catch (err) {
@@ -128,6 +141,9 @@ export function VehicleOsintConsole() {
           ? err.message
           : 'Unable to complete the lookup right now. Please try again.';
       setError(msg);
+      if (err instanceof ApiError && err.status === 402) {
+        await refreshAuth();
+      }
     } finally {
       setLoading(false);
     }
@@ -183,7 +199,13 @@ export function VehicleOsintConsole() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-red-200 uppercase tabular-nums">
+              <Coins className="h-3 w-3 text-red-400" />
+              {isAuthenticated
+                ? `${tokenBalance} Tokens · ${lookupCost}/search`
+                : `${lookupCost} Tokens / Search`}
+            </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10px] font-medium tracking-[0.12em] text-zinc-300 uppercase">
               <ShieldCheck className="h-3 w-3 text-red-400" />
               Rate-Limited
@@ -225,8 +247,28 @@ export function VehicleOsintConsole() {
               )}
             </div>
 
-            {/* Submit / Auth gate button */}
-            {isAuthenticated ? (
+            {/* Submit / Auth / Token gate button */}
+            {!isAuthenticated ? (
+              <Link
+                to="/signin?redirect=/osint"
+                className="btn-crimson btn-shimmer inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl px-7 py-3.5 font-display text-sm font-bold tracking-[0.04em] text-white uppercase"
+              >
+                <Lock className="h-4 w-4" />
+                Sign In to Query
+                <ArrowUpRight className="h-4 w-4" />
+              </Link>
+            ) : !hasEnoughTokens ? (
+              <a
+                href={SITE_CONFIG.discordInvite}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl border border-red-500/45 bg-red-500/14 px-6 py-3.5 font-display text-sm font-bold tracking-[0.04em] text-red-100 uppercase transition hover:border-red-400 hover:bg-red-500/24"
+              >
+                <Coins className="h-4 w-4 text-red-400" />
+                Need {lookupCost} Tokens
+                <ArrowUpRight className="h-4 w-4" />
+              </a>
+            ) : (
               <button
                 type="submit"
                 disabled={loading}
@@ -240,21 +282,29 @@ export function VehicleOsintConsole() {
                 ) : (
                   <>
                     <Search className="h-4 w-4" />
-                    Run Lookup
+                    Run Lookup · {lookupCost}
                   </>
                 )}
               </button>
-            ) : (
-              <Link
-                to="/signin?next=/osint"
-                className="btn-crimson btn-shimmer inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl px-7 py-3.5 font-display text-sm font-bold tracking-[0.04em] text-white uppercase"
-              >
-                <Lock className="h-4 w-4" />
-                Sign In to Query
-                <ArrowUpRight className="h-4 w-4" />
-              </Link>
             )}
           </div>
+
+          {isAuthenticated && !hasEnoughTokens && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs text-zinc-300">
+              <span>
+                Your balance is <strong className="font-mono text-white tabular-nums">{tokenBalance}</strong> tokens.
+                Each successful lookup uses <strong className="font-mono text-white">{lookupCost}</strong> tokens — failed or unconfigured requests are never charged.
+              </span>
+              <a
+                href={SITE_CONFIG.discordInvite}
+                target="_blank"
+                rel="noreferrer"
+                className="shrink-0 font-semibold text-red-400 underline decoration-red-500/35 underline-offset-4 hover:text-red-300"
+              >
+                Request Tokens on Discord
+              </a>
+            </div>
+          )}
 
           {/* Explicit Terms & AUP confirmation */}
           <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-zinc-400 select-none">
@@ -329,9 +379,13 @@ export function VehicleOsintConsole() {
                     {result.query}
                   </span>
                   <span className="h-3.5 w-px bg-white/15" aria-hidden="true" />
-                  <span className="font-mono text-[10px] tracking-[0.12em] text-zinc-400 uppercase">
+                  <span className="font-mono text-[10px] tracking-[0.12em] text-zinc-400 uppercase tabular-nums">
                     {result.cached ? 'Cached' : 'Live'} ·{' '}
                     {new Date(result.fetchedAt).toLocaleTimeString()}
+                    {typeof result.tokensCharged === 'number' &&
+                      ` · -${result.tokensCharged} tokens`}
+                    {typeof result.remainingTokens === 'number' &&
+                      ` · Bal ${result.remainingTokens}`}
                   </span>
                 </div>
 
