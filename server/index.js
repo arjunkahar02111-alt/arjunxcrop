@@ -16,12 +16,16 @@ import {
 import { CATALOG_PRODUCTS, CURRENCY_RATES, resolveCatalogItem } from './catalog.js';
 import { initDb, mutateDb, readDb } from './db.js';
 import {
+  clearFailedLogins,
   createToken,
   generateLicenseKey,
   generateOrderNumber,
+  getLoginLockRemainingMs,
   hashPassword,
   hashToken,
   randomId,
+  recordFailedLogin,
+  safeCompare,
   safeUser,
   verifyPassword,
 } from './security.js';
@@ -31,11 +35,19 @@ import { createRazorpayOrder, verifyRazorpaySignature } from './payments.js';
 await initDb();
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+if ((CONFIG.isProd || CONFIG.isVercel) && !process.env.SESSION_SECRET) {
+  console.warn('[security] SESSION_SECRET is not set in production environment.');
+}
 
 // Security headers (allowing Google Fonts, WebGL canvas, and Razorpay Checkout)
 app.use(
   helmet({
+    hsts: { maxAge: 63072000, includeSubDomains: true, preload: true },
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
@@ -45,11 +57,26 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
       },
     },
     crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
   })
 );
+
+// Prevent browsers/proxies from caching API responses
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), interest-cohort=(), payment=(self "https://checkout.razorpay.com")'
+  );
+  next();
+});
 
 app.use(
   cors({
@@ -64,7 +91,41 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: '100kb' }));
+// CSRF origin verification for state-changing browser API requests
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const originHeader = req.get('origin');
+  const refererHeader = req.get('referer');
+  const requestOrigin = originHeader || (refererHeader ? (() => {
+    try {
+      return new URL(refererHeader).origin;
+    } catch {
+      return null;
+    }
+  })() : null);
+
+  if (!requestOrigin) {
+    // Allow non-browser API clients (curl/webhooks) that do not send Origin/Referer
+    return next();
+  }
+
+  const host = req.get('x-forwarded-host') || req.get('host') || '';
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+  const sameOrigin = `${proto}://${host}`;
+  if (
+    requestOrigin === sameOrigin ||
+    requestOrigin === CONFIG.appBaseUrl ||
+    CONFIG.allowedOrigins.includes(requestOrigin)
+  ) {
+    return next();
+  }
+
+  return res.status(403).json({ error: 'Cross-site request blocked.', code: 'CSRF_REJECTED' });
+});
+
+app.use(express.json({ limit: '50kb' }));
 app.use(cookieParser());
 
 const authLimiter = rateLimit({
@@ -269,7 +330,7 @@ const verifySchema = z.object({
 // PUBLIC API
 // ========================
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
+  res.json({ ok: true, status: 'healthy' });
 });
 
 app.get('/api/config', (_req, res) => {
@@ -330,11 +391,22 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   }
 
   const email = parsed.data.email.toLowerCase();
+  const lockMs = getLoginLockRemainingMs(email);
+  if (lockMs > 0) {
+    const waitSec = Math.ceil(lockMs / 1000);
+    return res.status(429).json({
+      error: `Too many failed attempts. Try again in ${waitSec}s.`,
+      code: 'ACCOUNT_LOCKED',
+    });
+  }
+
   const user = readDb().users.find((u) => u.email === email);
   if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.salt, user.passwordHash)) {
+    recordFailedLogin(email);
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
 
+  clearFailedLogins(email);
   await issueSession(req, res, user.id, parsed.data.remember);
   return res.json({ user: safeUser(user) });
 });
@@ -420,7 +492,7 @@ app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
 
     const resetUrl = `${CONFIG.appBaseUrl}/signin?reset=${rawToken}`;
     const result = await sendPasswordResetEmail({ to: user.email, name: user.name, resetUrl });
-    if (!result.sent && !CONFIG.isProd) {
+    if (!result.sent && !CONFIG.isProd && !CONFIG.isVercel) {
       devResetUrl = `/signin?reset=${rawToken}`;
     }
   }
@@ -463,14 +535,26 @@ app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
 // ========================
 // OPTIONAL OAUTH (DISCORD & GOOGLE)
 // ========================
-function setOauthStateCookie(res, state) {
-  res.cookie(CONFIG.oauthStateCookieName, state, {
+function setOauthStateCookie(res, provider, state) {
+  res.cookie(CONFIG.oauthStateCookieName, `${provider}:${state}`, {
     httpOnly: true,
     sameSite: 'lax',
     secure: CONFIG.cookieSecure,
     maxAge: 10 * 60 * 1000,
     path: '/',
   });
+}
+
+function verifyOauthStateCookie(req, res, provider, queryState) {
+  const saved = req.cookies?.[CONFIG.oauthStateCookieName];
+  res.clearCookie(CONFIG.oauthStateCookieName, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: CONFIG.cookieSecure,
+    path: '/',
+  });
+  if (!saved || !queryState) return false;
+  return safeCompare(saved, `${provider}:${String(queryState)}`);
 }
 
 async function upsertOauthUser({ provider, providerId, email, name }) {
@@ -506,7 +590,7 @@ app.get('/api/auth/discord', (_req, res) => {
     return res.redirect('/signin?error=discord_not_configured');
   }
   const state = createToken().slice(0, 32);
-  setOauthStateCookie(res, state);
+  setOauthStateCookie(res, 'discord', state);
   const redirectUri = `${CONFIG.appBaseUrl}/api/auth/discord/callback`;
   const url = new URL('https://discord.com/api/oauth2/authorize');
   url.searchParams.set('client_id', CONFIG.oauth.discordClientId);
@@ -520,11 +604,9 @@ app.get('/api/auth/discord', (_req, res) => {
 app.get('/api/auth/discord/callback', async (req, res) => {
   try {
     const { code, state } = req.query;
-    const savedState = req.cookies?.[CONFIG.oauthStateCookieName];
-    if (!hasDiscordOAuth() || !code || !state || state !== savedState) {
+    if (!hasDiscordOAuth() || !code || !verifyOauthStateCookie(req, res, 'discord', state)) {
       return res.redirect('/signin?error=oauth_state_invalid');
     }
-    res.clearCookie(CONFIG.oauthStateCookieName, { path: '/' });
     const redirectUri = `${CONFIG.appBaseUrl}/api/auth/discord/callback`;
 
     const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
@@ -567,7 +649,7 @@ app.get('/api/auth/google', (_req, res) => {
     return res.redirect('/signin?error=google_not_configured');
   }
   const state = createToken().slice(0, 32);
-  setOauthStateCookie(res, state);
+  setOauthStateCookie(res, 'google', state);
   const redirectUri = `${CONFIG.appBaseUrl}/api/auth/google/callback`;
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.searchParams.set('client_id', CONFIG.oauth.googleClientId);
@@ -581,11 +663,9 @@ app.get('/api/auth/google', (_req, res) => {
 app.get('/api/auth/google/callback', async (req, res) => {
   try {
     const { code, state } = req.query;
-    const savedState = req.cookies?.[CONFIG.oauthStateCookieName];
-    if (!hasGoogleOAuth() || !code || !state || state !== savedState) {
+    if (!hasGoogleOAuth() || !code || !verifyOauthStateCookie(req, res, 'google', state)) {
       return res.redirect('/signin?error=oauth_state_invalid');
     }
-    res.clearCookie(CONFIG.oauthStateCookieName, { path: '/' });
     const redirectUri = `${CONFIG.appBaseUrl}/api/auth/google/callback`;
 
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {

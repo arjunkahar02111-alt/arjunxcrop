@@ -38,7 +38,7 @@ export function CartPage() {
   };
 
   return (
-    <section className="mx-auto max-w-6xl px-5 pt-28 pb-20 sm:px-8 sm:pt-32">
+    <section className="mx-auto max-w-6xl px-5 pt-28 pb-32 sm:px-8 sm:pt-32 lg:pb-20">
       <Link
         to="/products"
         className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-4 py-1.5 text-xs font-semibold text-zinc-300 transition hover:border-red-500/40 hover:text-white"

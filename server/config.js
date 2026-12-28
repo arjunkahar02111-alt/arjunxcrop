@@ -16,6 +16,12 @@ function parseBool(value, fallback = false) {
 
 const isProd = process.env.NODE_ENV === 'production';
 const isVercel = Boolean(process.env.VERCEL);
+const cookieSecure =
+  process.env.COOKIE_SECURE === 'true'
+    ? true
+    : process.env.COOKIE_SECURE === 'false'
+      ? false
+      : isProd || isVercel;
 
 export const CONFIG = {
   isProd,
@@ -40,16 +46,11 @@ export const CONFIG = {
         ? `https://${process.env.VERCEL_URL}`
         : `http://localhost:${process.env.PORT || '4000'}`)
   ).replace(/\/+$/, ''),
-  sessionCookieName: 'ax_session',
-  oauthStateCookieName: 'ax_oauth_state',
+  sessionCookieName: cookieSecure ? '__Host-ax_session' : 'ax_session',
+  oauthStateCookieName: cookieSecure ? '__Host-ax_oauth_state' : 'ax_oauth_state',
   sessionTtlDays: Math.max(1, Number.parseInt(process.env.SESSION_TTL_DAYS || '7', 10) || 7),
   sessionRememberTtlDays: Math.max(1, Number.parseInt(process.env.SESSION_REMEMBER_TTL_DAYS || '30', 10) || 30),
-  cookieSecure:
-    process.env.COOKIE_SECURE === 'true'
-      ? true
-      : process.env.COOKIE_SECURE === 'false'
-        ? false
-        : isProd || isVercel,
+  cookieSecure,
   adminEmail: (process.env.ADMIN_EMAIL || 'kahararjun537@gmail.com').trim().toLowerCase(),
   razorpayKeyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
   razorpayKeySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),

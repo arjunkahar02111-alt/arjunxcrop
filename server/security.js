@@ -18,6 +18,13 @@ export function verifyPassword(password, salt, storedHash) {
   return crypto.timingSafeEqual(derived, storedBuf);
 }
 
+export function safeCompare(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export function createToken() {
   return crypto.randomBytes(32).toString('hex');
 }
@@ -59,4 +66,46 @@ export function safeUser(user) {
     oauthProvider: user.oauthProvider || null,
     createdAt: user.createdAt,
   };
+}
+
+// Per-email brute-force login cooldown (mitigates rotating-IP credential stuffing)
+const LOGIN_ATTEMPTS = new Map();
+const MAX_FAILED_ATTEMPTS = 6;
+const LOCKOUT_MS = 5 * 60 * 1000;
+
+export function getLoginLockRemainingMs(email) {
+  const key = String(email || '').trim().toLowerCase();
+  const entry = LOGIN_ATTEMPTS.get(key);
+  if (!entry) return 0;
+  if (entry.lockedUntil && entry.lockedUntil > Date.now()) {
+    return entry.lockedUntil - Date.now();
+  }
+  if (entry.lockedUntil && entry.lockedUntil <= Date.now()) {
+    LOGIN_ATTEMPTS.delete(key);
+  }
+  return 0;
+}
+
+export function recordFailedLogin(email) {
+  const key = String(email || '').trim().toLowerCase();
+  const now = Date.now();
+  const entry = LOGIN_ATTEMPTS.get(key) || { count: 0, lockedUntil: 0, lastAt: now };
+  if (now - entry.lastAt > LOCKOUT_MS) {
+    entry.count = 0;
+  }
+  entry.count += 1;
+  entry.lastAt = now;
+  if (entry.count >= MAX_FAILED_ATTEMPTS) {
+    entry.lockedUntil = now + LOCKOUT_MS;
+  }
+  LOGIN_ATTEMPTS.set(key, entry);
+  // Bound memory usage
+  if (LOGIN_ATTEMPTS.size > 5000) {
+    const oldest = LOGIN_ATTEMPTS.keys().next().value;
+    if (oldest) LOGIN_ATTEMPTS.delete(oldest);
+  }
+}
+
+export function clearFailedLogins(email) {
+  LOGIN_ATTEMPTS.delete(String(email || '').trim().toLowerCase());
 }
