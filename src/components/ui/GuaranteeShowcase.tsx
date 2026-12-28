@@ -10,6 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { SpotlightCard } from '../effects/SpotlightCard';
+import { MagneticButton } from '../effects/MagneticButton';
 
 /** High-trust guarantee callout + 4-pillar buyer confidence strip. */
 export function GuaranteeShowcase() {
@@ -86,13 +87,15 @@ export function GuaranteeShowcase() {
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-3">
-              <Link
-                to="/products"
-                className="btn-crimson btn-shimmer inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-white"
-              >
-                Explore Solutions
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+              <MagneticButton>
+                <Link
+                  to="/products"
+                  className="btn-crimson btn-shimmer inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-white"
+                >
+                  Explore Solutions
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </MagneticButton>
               <Link
                 to="/terms#sec-05"
                 className="rounded-full border border-white/14 bg-white/[0.04] px-5 py-3 text-sm font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"

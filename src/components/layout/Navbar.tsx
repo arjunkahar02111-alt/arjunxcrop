@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ShoppingBag, User } from 'lucide-react';
+import { Search, ShoppingBag, User } from 'lucide-react';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import { BrandMark } from '../ui/BrandMark';
 import { useAuth } from '../../context/AuthContext';
@@ -10,7 +10,7 @@ import { cn } from '../../utils/format';
 export function Navbar() {
   const { pathname } = useLocation();
   const { user, isAuthenticated } = useAuth();
-  const { currency, cartCount, openPrefs, t } = useStore();
+  const { currency, cartCount, openPrefs, setCommandOpen, t } = useStore();
   const [scrollRatio, setScrollRatio] = useState(0);
 
   const { scrollYProgress } = useScroll();
@@ -128,6 +128,19 @@ export function Navbar() {
 
         {/* Right utility controls */}
         <div className="flex items-center gap-2 justify-self-end">
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-300 transition hover:border-red-500/40 hover:bg-red-500/12 hover:text-white lg:px-3"
+            aria-label="Quick search (Ctrl+K)"
+            title="Quick search (Ctrl+K / ⌘K)"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden font-mono text-[10px] tracking-wider text-zinc-400 lg:inline">
+              ⌘K
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => openPrefs('currency')}

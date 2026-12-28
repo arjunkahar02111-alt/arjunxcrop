@@ -18,7 +18,9 @@ import { useStore } from '../context/StoreContext';
 import { HeroWordmark } from '../components/effects/HeroWordmark';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 import { BrandMarquee } from '../components/effects/BrandMarquee';
+import { MagneticButton } from '../components/effects/MagneticButton';
 import { GuaranteeShowcase } from '../components/ui/GuaranteeShowcase';
+import { WelcomeBackBar } from '../components/ui/WelcomeBackBar';
 
 function ReviewCard({ item }: { item: TestimonialItem }) {
   return (
@@ -48,7 +50,7 @@ function ReviewCard({ item }: { item: TestimonialItem }) {
 }
 
 export function HomePage() {
-  const { t } = useStore();
+  const { t, discordInfo } = useStore();
   const [phraseIndex, setPhraseIndex] = useState(0);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [cursorGlow, setCursorGlow] = useState({ x: 50, y: 40 });
@@ -109,6 +111,8 @@ export function HomePage() {
         <div className="grid w-full grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,0.98fr)_minmax(0,1.06fr)] lg:gap-8">
           {/* Left hero copy */}
           <div className="relative z-10 flex flex-col items-start">
+            <WelcomeBackBar />
+
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
@@ -184,15 +188,17 @@ export function HomePage() {
               transition={{ duration: 0.5, delay: 0.32 }}
               className="mt-8 flex flex-wrap items-center gap-5"
             >
-              <Link
-                to="/products"
-                className="btn-shimmer group inline-flex items-center gap-3 rounded-full bg-white py-2 pr-2 pl-6 text-sm font-bold text-zinc-950 shadow-[0_18px_40px_-14px_rgba(255,255,255,0.45)] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98]"
-              >
-                <span>{t.browseProducts}</span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-950 text-white transition-transform duration-300 group-hover:rotate-45">
-                  <ArrowUpRight className="h-4 w-4" />
-                </span>
-              </Link>
+              <MagneticButton>
+                <Link
+                  to="/products"
+                  className="btn-shimmer group inline-flex items-center gap-3 rounded-full bg-white py-2 pr-2 pl-6 text-sm font-bold text-zinc-950 shadow-[0_18px_40px_-14px_rgba(255,255,255,0.45)] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98]"
+                >
+                  <span>{t.browseProducts}</span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-950 text-white transition-transform duration-300 group-hover:rotate-45">
+                    <ArrowUpRight className="h-4 w-4" />
+                  </span>
+                </Link>
+              </MagneticButton>
 
               <a
                 href="#reviews"
@@ -396,6 +402,59 @@ export function HomePage() {
             );
           })}
         </div>
+      </section>
+
+      {/* 5. CLOSING INVITATION */}
+      <section className="relative mx-auto max-w-6xl px-5 pt-4 pb-6 sm:px-8">
+        <motion.div
+          initial={{ opacity: 0, y: 22 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.25 }}
+          transition={{ duration: 0.52 }}
+        >
+          <SpotlightCard className="relative overflow-hidden border-white/10 bg-gradient-to-b from-[#160407]/85 via-[#0d0204]/90 to-[#080102]/95 px-6 py-14 text-center sm:px-12 sm:py-16">
+            <div
+              className="pointer-events-none absolute -bottom-24 left-1/2 h-56 w-[62%] -translate-x-1/2 rounded-full bg-red-600/28 blur-[80px]"
+              aria-hidden="true"
+            />
+            <div className="relative z-10 mx-auto max-w-2xl">
+              <p className="font-mono text-[11px] font-semibold tracking-[0.26em] text-red-400 uppercase">
+                {SITE_CONFIG.brandUpper}
+              </p>
+              <h2 className="font-display mt-3 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+                Ready when <span className="blaze-text-gradient">you are</span>.
+              </h2>
+              <p className="mx-auto mt-3.5 max-w-lg text-sm leading-relaxed text-zinc-400 sm:text-base">
+                Browse the catalog, switch currencies live, or reach our team directly on Discord
+                for custom setups and support.
+              </p>
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+                <MagneticButton>
+                  <Link
+                    to="/products"
+                    className="btn-crimson btn-shimmer inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-bold text-white"
+                  >
+                    {t.browseProducts}
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </MagneticButton>
+                <a
+                  href={discordInfo?.inviteUrl || SITE_CONFIG.discordInvite}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-white/[0.04] px-6 py-3 text-sm font-semibold text-zinc-200 transition hover:border-red-500/45 hover:bg-red-500/10 hover:text-white"
+                >
+                  Join Discord
+                  {discordInfo?.memberCount != null && (
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-300 tabular-nums">
+                      {discordInfo.memberCount}
+                    </span>
+                  )}
+                </a>
+              </div>
+            </div>
+          </SpotlightCard>
+        </motion.div>
       </section>
     </div>
   );

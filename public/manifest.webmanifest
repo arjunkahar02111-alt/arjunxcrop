@@ -1,0 +1,17 @@
+{
+  "name": "ArjunXCorporation",
+  "short_name": "ArjunX",
+  "description": "Digital suites, automation engines, OSINT services, and bespoke UI/UX crafted by Arjun Kahar.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0000",
+  "theme_color": "#0b0608",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

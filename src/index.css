@@ -787,6 +787,40 @@ body.lightbox-open .mobile-dock-root {
   transition: opacity 260ms ease;
 }
 
+/* Returning-client welcome bar subtle sheen border */
+.ax-welcome-card {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 20px 44px -22px rgba(0, 0, 0, 0.9),
+    0 0 32px -18px rgba(239, 68, 68, 0.55);
+}
+
+.ax-welcome-card::before {
+  content: "";
+  position: absolute;
+  inset: -65%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 260deg,
+    rgba(239, 68, 68, 0.25) 300deg,
+    rgba(254, 202, 202, 0.65) 338deg,
+    transparent 360deg
+  );
+  animation: spin-around 7.5s linear infinite;
+  pointer-events: none;
+}
+
+/* Crisp typography polish across the storefront */
+body {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(239, 68, 68, 0.65);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .motion-user-reduced {
     animation: none !important;

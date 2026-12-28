@@ -20,6 +20,7 @@ import { useToast } from '../context/ToastContext';
 import { AnimatedPrice } from '../components/effects/AnimatedPrice';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 import { CheckoutModal } from '../components/layout/CheckoutModal';
+import { recordProductView } from '../utils/visitTracker';
 import { cn } from '../utils/format';
 
 export function ProductDetailPage() {
@@ -39,6 +40,7 @@ export function ProductDetailPage() {
   useEffect(() => {
     if (product) {
       document.title = `${product.name} — ${SITE_CONFIG.brandFull}`;
+      recordProductView(product.slug);
       setSelectedPlanId(product.plans[2]?.id ?? product.plans[0].id);
       setActiveTab('overview');
     }

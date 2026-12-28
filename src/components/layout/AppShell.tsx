@@ -1,14 +1,17 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import Lenis from 'lenis';
 import { LightRays } from '../effects/LightRays';
 import { EmberParticles } from '../effects/EmberParticles';
 import { CursorAura } from '../effects/CursorAura';
+import { ScrollProgressRing } from '../effects/ScrollProgressRing';
 import { Navbar } from './Navbar';
 import { Footer } from './Footer';
 import { MobileDock } from './MobileDock';
 import { SupportFab } from './SupportFab';
 import { PreferencesModal } from './PreferencesModal';
+import { CommandPalette } from './CommandPalette';
 import { Lightbox } from './Lightbox';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -60,12 +63,23 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <Navbar />
 
-      <main className="relative z-10 min-h-[calc(100vh-140px)]">{children}</main>
+      <main className="relative z-10 min-h-[calc(100vh-140px)]">
+        <motion.div
+          key={pathname}
+          initial={{ opacity: 0.92, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {children}
+        </motion.div>
+      </main>
 
       {!isAuthPage && <Footer />}
       <MobileDock />
+      <ScrollProgressRing />
       <SupportFab />
       <PreferencesModal />
+      <CommandPalette />
       <Lightbox />
     </div>
   );

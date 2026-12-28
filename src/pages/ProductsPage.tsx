@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, History } from 'lucide-react';
 import { PRODUCTS, SITE_CONFIG, type ProductItem } from '../data/siteConfig';
 import { useStore } from '../context/StoreContext';
 import { KineticHeading } from '../components/effects/KineticHeading';
 import { AnimatedPrice } from '../components/effects/AnimatedPrice';
 import { TiltCard } from '../components/effects/TiltCard';
 import { BrandMark } from '../components/ui/BrandMark';
+import { readVisitRecord } from '../utils/visitTracker';
 import { cn } from '../utils/format';
 
 const CATEGORIES: Array<'All' | ProductItem['category']> = ['All', 'Flagship', 'Automation', 'Utility'];
@@ -16,9 +17,17 @@ export function ProductsPage() {
   const navigate = useNavigate();
   const { format, t } = useStore();
   const [category, setCategory] = useState<'All' | ProductItem['category']>('All');
+  const [recentProducts, setRecentProducts] = useState<ProductItem[]>([]);
 
   useEffect(() => {
     document.title = `${t.featuredPanels} — ${SITE_CONFIG.brandFull}`;
+    const record = readVisitRecord();
+    if (record?.recentSlugs?.length) {
+      const matched = record.recentSlugs
+        .map((s) => PRODUCTS.find((p) => p.slug === s))
+        .filter((p): p is ProductItem => Boolean(p));
+      setRecentProducts(matched);
+    }
   }, [t.featuredPanels]);
 
   const filtered =
@@ -62,6 +71,40 @@ export function ProductsPage() {
           })}
         </div>
       </div>
+
+      {/* Recently viewed quick-resume strip for returning visitors */}
+      {recentProducts.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="mt-9 rounded-2xl border border-white/[0.08] bg-white/[0.025] px-4 py-3 backdrop-blur-xl sm:px-5"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-zinc-400 uppercase">
+              <History className="h-3.5 w-3.5 text-red-400" />
+              Recently Viewed
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {recentProducts.map((item) => (
+                <button
+                  key={item.slug}
+                  type="button"
+                  onClick={() => navigate(`/products/${item.slug}`)}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/45 py-1 pr-3 pl-1 text-xs font-medium text-zinc-200 transition hover:border-red-500/45 hover:text-white"
+                >
+                  <img
+                    src={item.image}
+                    alt=""
+                    className="h-5 w-5 rounded-full object-cover"
+                  />
+                  <span>{item.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </motion.div>
+      )}
 
       {/* 3-column product card grid */}
       <motion.div layout className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">

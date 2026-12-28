@@ -42,6 +42,8 @@ interface StoreContextValue {
   setPrefsOpen: (open: boolean) => void;
   prefsInitialTab: 'currency' | 'language';
   openPrefs: (tab?: 'currency' | 'language') => void;
+  commandOpen: boolean;
+  setCommandOpen: (open: boolean) => void;
   lightboxImage: { src: string; alt: string } | null;
   setLightboxImage: (img: { src: string; alt: string } | null) => void;
 }
@@ -97,6 +99,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [discordInfo, setDiscordInfo] = useState<ApiDiscordCommunity | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [prefsInitialTab, setPrefsInitialTab] = useState<'currency' | 'language'>('currency');
+  const [commandOpen, setCommandOpen] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
 
   // Fetch real live FX rates & Discord community counts from backend proxy
@@ -312,6 +315,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setPrefsOpen,
     prefsInitialTab,
     openPrefs,
+    commandOpen,
+    setCommandOpen,
     lightboxImage,
     setLightboxImage,
   };
