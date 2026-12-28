@@ -2,9 +2,12 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Globe, Headset, Mail, Users } from 'lucide-react';
 import { SITE_CONFIG } from '../data/siteConfig';
+import { useStore } from '../context/StoreContext';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 
 export function ContactPage() {
+  const { discordInfo } = useStore();
+
   useEffect(() => {
     document.title = `Contact — ${SITE_CONFIG.brandFull}`;
   }, []);
@@ -58,7 +61,63 @@ export function ContactPage() {
         </p>
       </div>
 
-      <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {/* Live Discord Community Showcase (real counts from Discord Invite API) */}
+      {discordInfo?.ok && (
+        <SpotlightCard className="mt-10 flex flex-col items-start justify-between gap-4 border-indigo-500/30 bg-gradient-to-r from-[#5865F2]/14 via-[#120508]/80 to-red-600/10 p-5 sm:flex-row sm:items-center sm:p-6">
+          <div className="flex items-center gap-4">
+            {discordInfo.iconUrl ? (
+              <img
+                src={discordInfo.iconUrl}
+                alt={discordInfo.name || 'Discord Server'}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-white/15 object-cover shadow-[0_0_24px_-8px_rgba(88,101,242,0.85)]"
+              />
+            ) : (
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-indigo-500/35 bg-indigo-500/15 text-indigo-300">
+                <Users className="h-6 w-6" />
+              </span>
+            )}
+            <div>
+              <p className="text-[10.5px] font-bold tracking-[0.2em] text-indigo-300 uppercase">
+                Live Discord Community
+              </p>
+              <h2 className="mt-0.5 font-display text-xl font-bold text-white">
+                {discordInfo.name || 'Discord Server'}
+              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-zinc-300">
+                {discordInfo.onlineCount != null && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                    <strong className="text-white tabular-nums">
+                      {discordInfo.onlineCount.toLocaleString('en-US')}
+                    </strong>{' '}
+                    online
+                  </span>
+                )}
+                {discordInfo.memberCount != null && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-zinc-500" />
+                    <strong className="text-white tabular-nums">
+                      {discordInfo.memberCount.toLocaleString('en-US')}
+                    </strong>{' '}
+                    members
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <a
+            href={discordInfo.inviteUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#5865F2] px-5 py-2.5 text-xs font-bold text-white shadow-[0_10px_26px_-10px_rgba(88,101,242,0.9)] transition hover:-translate-y-0.5 hover:brightness-110"
+          >
+            Join Server <ArrowUpRight className="h-4 w-4" />
+          </a>
+        </SpotlightCard>
+      )}
+
+      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {channels.map((ch) => {
           const Icon = ch.icon;
           const isMail = ch.href.startsWith('mailto:');

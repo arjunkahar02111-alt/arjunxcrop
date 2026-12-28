@@ -8,7 +8,7 @@ import {
   type LanguageCode,
   type LanguageConfig,
 } from '../data/siteConfig';
-import { api } from '../lib/api';
+import { api, type ApiDiscordCommunity } from '../lib/api';
 import { useAuth } from './AuthContext';
 import { formatPrice } from '../utils/format';
 
@@ -29,6 +29,8 @@ interface StoreContextValue {
   setLanguageCode: (code: LanguageCode) => void;
   t: (typeof UI_TRANSLATIONS)['en'];
   format: (priceInr: number) => string;
+  fxLive: boolean;
+  discordInfo: ApiDiscordCommunity | null;
   cart: CartEntry[];
   cartCount: number;
   cartSubtotalInr: number;
@@ -90,14 +92,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   });
 
   const [cart, setCart] = useState<CartEntry[]>(loadLocalCart);
+  const [liveRates, setLiveRates] = useState<Record<string, number> | null>(null);
+  const [fxLive, setFxLive] = useState(false);
+  const [discordInfo, setDiscordInfo] = useState<ApiDiscordCommunity | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [prefsInitialTab, setPrefsInitialTab] = useState<'currency' | 'language'>('currency');
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
 
-  const currency = useMemo(
-    () => CURRENCIES.find((c) => c.code === currencyCode) ?? CURRENCIES[0],
-    [currencyCode]
-  );
+  // Fetch real live FX rates & Discord community counts from backend proxy
+  useEffect(() => {
+    let active = true;
+    api
+      .getFxRates()
+      .then((res) => {
+        if (!active) return;
+        if (res.rates && typeof res.rates === 'object') {
+          setLiveRates(res.rates);
+          setFxLive(res.source === 'live');
+        }
+      })
+      .catch(() => {
+        // Fallback rates remain active
+      });
+
+    api
+      .getDiscordCommunity()
+      .then((res) => {
+        if (active && res.ok) setDiscordInfo(res);
+      })
+      .catch(() => {
+        // Optional live widget — silent fallback
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currency = useMemo(() => {
+    const base = CURRENCIES.find((c) => c.code === currencyCode) ?? CURRENCIES[0];
+    const dynamicRate = liveRates?.[base.code];
+    if (typeof dynamicRate === 'number' && Number.isFinite(dynamicRate) && dynamicRate > 0) {
+      return { ...base, rateFromInr: dynamicRate };
+    }
+    return base;
+  }, [currencyCode, liveRates]);
 
   const language = useMemo(
     () => LANGUAGES.find((l) => l.code === languageCode) ?? LANGUAGES[0],
@@ -260,6 +299,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLanguageCode: setLanguageCodeState,
     t: UI_TRANSLATIONS[languageCode],
     format: (priceInr: number) => formatPrice(priceInr, currency),
+    fxLive,
+    discordInfo,
     cart,
     cartCount,
     cartSubtotalInr,

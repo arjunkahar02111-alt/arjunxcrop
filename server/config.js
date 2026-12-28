@@ -68,7 +68,18 @@ export const CONFIG = {
     googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
     googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
   },
+  discord: {
+    inviteCode: (process.env.DISCORD_INVITE_CODE || '8JU9tYx7mN').trim().replace(/[^a-zA-Z0-9_-]/g, ''),
+    webhookUrl: (process.env.DISCORD_WEBHOOK_URL || '').trim(),
+  },
 };
+
+export function hasDiscordWebhook() {
+  return Boolean(
+    CONFIG.discord.webhookUrl &&
+      /^https:\/\/(canary\.|ptb\.)?discord(app)?\.com\/api\/webhooks\//.test(CONFIG.discord.webhookUrl)
+  );
+}
 
 export function hasRazorpay() {
   return Boolean(CONFIG.razorpayKeyId && CONFIG.razorpayKeySecret);

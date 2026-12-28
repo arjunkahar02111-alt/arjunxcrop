@@ -20,6 +20,23 @@ export interface ApiAppConfig {
   smtpEnabled: boolean;
   discordOAuthEnabled: boolean;
   googleOAuthEnabled: boolean;
+  discordWebhookEnabled?: boolean;
+}
+
+export interface ApiDiscordCommunity {
+  ok: boolean;
+  inviteUrl: string;
+  name: string | null;
+  iconUrl: string | null;
+  memberCount: number | null;
+  onlineCount: number | null;
+}
+
+export interface ApiFxRates {
+  ok: boolean;
+  source: 'live' | 'fallback';
+  updatedAt: string | null;
+  rates: Record<string, number>;
 }
 
 export interface ApiCartItem {
@@ -144,6 +161,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   getConfig: () => request<ApiAppConfig>('/api/config'),
+  getDiscordCommunity: () => request<ApiDiscordCommunity>('/api/community/discord'),
+  getFxRates: () => request<ApiFxRates>('/api/rates'),
 
   auth: {
     me: () => request<{ user: ApiUser; stats: ApiAuthStats }>('/api/auth/me'),

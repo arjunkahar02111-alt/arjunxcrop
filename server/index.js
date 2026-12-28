@@ -9,11 +9,18 @@ import { z } from 'zod';
 import {
   CONFIG,
   hasDiscordOAuth,
+  hasDiscordWebhook,
   hasGoogleOAuth,
   hasRazorpay,
   hasSmtp,
 } from './config.js';
 import { CATALOG_PRODUCTS, CURRENCY_RATES, resolveCatalogItem } from './catalog.js';
+import {
+  fetchDiscordCommunity,
+  fetchLiveFxRates,
+  notifyDiscordOrder,
+  notifyDiscordSignup,
+} from './integrations.js';
 import { initDb, mutateDb, readDb } from './db.js';
 import {
   clearFailedLogins,
@@ -340,7 +347,20 @@ app.get('/api/config', (_req, res) => {
     smtpEnabled: hasSmtp(),
     discordOAuthEnabled: hasDiscordOAuth(),
     googleOAuthEnabled: hasGoogleOAuth(),
+    discordWebhookEnabled: hasDiscordWebhook(),
   });
+});
+
+app.get('/api/community/discord', async (_req, res) => {
+  const data = await fetchDiscordCommunity();
+  res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300');
+  res.json(data);
+});
+
+app.get('/api/rates', async (_req, res) => {
+  const data = await fetchLiveFxRates();
+  res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=3600');
+  res.json(data);
 });
 
 app.get('/api/catalog', (_req, res) => {
@@ -381,6 +401,7 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
   });
 
   await issueSession(req, res, user.id, parsed.data.remember);
+  notifyDiscordSignup(user);
   return res.status(201).json({ user: safeUser(user) });
 });
 
@@ -960,6 +981,7 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
   await sendOrderReceiptEmail({ to: req.user.email, name: req.user.name, order: completedOrder }).catch(
     (err) => console.error('[mail:receipt]', err.message)
   );
+  notifyDiscordOrder({ order: completedOrder, user: req.user });
 
   return res.status(201).json({
     mode: 'sandbox',
@@ -1012,6 +1034,7 @@ app.post('/api/orders/verify', checkoutLimiter, requireAuth, async (req, res) =>
   await sendOrderReceiptEmail({ to: req.user.email, name: req.user.name, order: updated }).catch(
     (err) => console.error('[mail:receipt]', err.message)
   );
+  notifyDiscordOrder({ order: updated, user: req.user });
 
   return res.json({ ok: true, order: updated });
 });

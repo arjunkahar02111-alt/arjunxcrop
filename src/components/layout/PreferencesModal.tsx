@@ -15,6 +15,7 @@ export function PreferencesModal() {
     setCurrencyCode,
     language,
     setLanguageCode,
+    fxLive,
     t,
   } = useStore();
   const [tab, setTab] = useState<'currency' | 'language'>(prefsInitialTab);
@@ -192,10 +193,17 @@ export function PreferencesModal() {
 
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-white/[0.08] bg-black/35 px-6 py-4">
-              <p className="text-xs font-medium text-zinc-400">
-                <span className="text-zinc-200">{currency.code}</span> ·{' '}
-                <span className="text-zinc-200">{language.nativeLabel}</span>
-              </p>
+              <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
+                <span>
+                  <span className="text-zinc-200">{currency.code}</span> ·{' '}
+                  <span className="text-zinc-200">{language.nativeLabel}</span>
+                </span>
+                {fxLive && (
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    Live rates
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setPrefsOpen(false)}
