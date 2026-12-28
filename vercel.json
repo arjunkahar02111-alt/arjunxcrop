@@ -58,6 +58,6 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
-    { "source": "/((?!api/|assets/|hero/|products/|favicon\\.svg|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|hero/[^/]+\\.|products/[^/]+\\.|favicon\\.svg|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
   ]
 }

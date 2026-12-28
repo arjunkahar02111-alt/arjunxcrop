@@ -49,21 +49,19 @@ export function WelcomeBackBar() {
   const activeLicenses = stats?.activeLicenses ?? 0;
   const ordersCount = stats?.ordersCount ?? 0;
 
-  const metaParts: string[] = [];
-  if (user) {
-    if (activeLicenses > 0) {
-      metaParts.push(`${activeLicenses} active ${activeLicenses === 1 ? 'license' : 'licenses'}`);
-    } else if (ordersCount > 0) {
-      metaParts.push(`${ordersCount} ${ordersCount === 1 ? 'order' : 'orders'}`);
-    } else if (relativeLast) {
-      metaParts.push(`last visit ${relativeLast}`);
+  const shortMeta = useMemo(() => {
+    if (user) {
+      if (activeLicenses > 0) {
+        return `${activeLicenses} ${activeLicenses === 1 ? 'license' : 'licenses'}`;
+      }
+      if (ordersCount > 0) {
+        return `${ordersCount} ${ordersCount === 1 ? 'order' : 'orders'}`;
+      }
     }
-  } else if (relativeLast) {
-    metaParts.push(`last visit ${relativeLast}`);
-  }
-  if (visit && visit.visitCount >= 2) {
-    metaParts.push(`Visit ${visit.visitCount}`);
-  }
+    if (relativeLast) return relativeLast;
+    if (visit && visit.visitCount >= 2) return `Visit ${visit.visitCount}`;
+    return null;
+  }, [user, activeLicenses, ordersCount, relativeLast, visit]);
 
   return (
     <AnimatePresence>
@@ -72,11 +70,11 @@ export function WelcomeBackBar() {
           initial={{ opacity: 0, y: -10, filter: 'blur(6px)' }}
           animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
           exit={{ opacity: 0, y: -8, filter: 'blur(4px)' }}
-          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="ax-welcome-strip group relative mb-6 inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 overflow-hidden rounded-full border border-white/[0.11] bg-[#0e0305]/78 py-1.5 pr-2 pl-2 backdrop-blur-2xl"
+          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+          className="ax-welcome-strip group relative mb-6 inline-flex max-w-full flex-nowrap items-center gap-2.5 overflow-hidden rounded-full border border-white/[0.11] bg-[#0e0305]/80 py-1.5 pr-1.5 pl-2 backdrop-blur-2xl"
         >
           {/* Left crimson pulse / monogram badge */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             {user ? (
               <span className="brand-badge-orbit inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
                 <span className="brand-badge-inner flex h-full w-full items-center justify-center rounded-full font-display text-[10px] font-bold tracking-wide text-white">
@@ -90,38 +88,37 @@ export function WelcomeBackBar() {
               </span>
             )}
 
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="font-display text-[13px] font-bold tracking-tight text-white">
-                {user ? (
-                  <>
-                    <span className="blaze-text-gradient">{firstName || 'Member'}</span>
-                    <span className="text-zinc-300 font-medium">, welcome back</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-white">Good to see you</span>{' '}
-                    <span className="blaze-text-gradient">again</span>
-                  </>
-                )}
-              </span>
-
-              {metaParts.length > 0 && (
+            <span className="font-display truncate text-[13px] font-bold tracking-tight whitespace-nowrap text-white">
+              {user ? (
                 <>
-                  <span className="hidden h-3 w-px bg-white/15 sm:inline-block" aria-hidden="true" />
-                  <span className="hidden font-mono text-[10px] tracking-[0.06em] text-zinc-400 tabular-nums sm:inline">
-                    {metaParts.join(' · ')}
-                  </span>
+                  <span className="blaze-text-gradient">{firstName || 'Member'}</span>
+                  <span className="font-medium text-zinc-300">, welcome back</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-white">Good to see you</span>{' '}
+                  <span className="blaze-text-gradient">again</span>
                 </>
               )}
-            </div>
+            </span>
+
+            {shortMeta && (
+              <>
+                <span className="hidden h-3 w-px shrink-0 bg-white/15 sm:inline-block" aria-hidden="true" />
+                <span className="hidden shrink-0 font-mono text-[10px] tracking-[0.06em] whitespace-nowrap text-zinc-400 tabular-nums sm:inline">
+                  {shortMeta}
+                </span>
+              </>
+            )}
           </div>
 
           {/* Crisp compact action chips */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {lastProduct && (
               <Link
                 to={`/products/${lastProduct.slug}`}
-                className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-red-500/45 hover:text-white md:inline-flex"
+                title={`Resume ${lastProduct.name}`}
+                className="hidden max-w-[120px] truncate rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-zinc-200 transition hover:border-red-500/45 hover:text-white xl:inline-flex"
               >
                 {lastProduct.name}
               </Link>
@@ -129,7 +126,7 @@ export function WelcomeBackBar() {
 
             <Link
               to={user ? '/dashboard' : '/signin'}
-              className="group/cta inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/14 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:border-red-400/75 hover:bg-red-500/26"
+              className="group/cta inline-flex shrink-0 items-center gap-1 rounded-full border border-red-500/40 bg-red-500/14 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-white transition hover:border-red-400/75 hover:bg-red-500/26"
             >
               {user ? 'Dashboard' : 'Sign In'}
               <ArrowUpRight className="h-3 w-3 text-red-300 transition-transform duration-200 group-hover/cta:translate-x-0.5 group-hover/cta:-translate-y-0.5" />
@@ -139,7 +136,7 @@ export function WelcomeBackBar() {
               type="button"
               onClick={handleDismiss}
               aria-label="Dismiss welcome banner"
-              className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-500 transition hover:bg-white/[0.08] hover:text-zinc-200"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-white/[0.08] hover:text-zinc-200"
             >
               <X className="h-3 w-3" />
             </button>
