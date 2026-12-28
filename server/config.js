@@ -72,7 +72,15 @@ export const CONFIG = {
     inviteCode: (process.env.DISCORD_INVITE_CODE || '8JU9tYx7mN').trim().replace(/[^a-zA-Z0-9_-]/g, ''),
     webhookUrl: (process.env.DISCORD_WEBHOOK_URL || '').trim(),
   },
+  mongo: {
+    uri: (process.env.MONGODB_URI || '').trim(),
+    dbName: (process.env.MONGODB_DB_NAME || 'arjunx').trim(),
+  },
 };
+
+export function hasMongoDb() {
+  return Boolean(CONFIG.mongo.uri && /^mongodb(\+srv)?:\/\//.test(CONFIG.mongo.uri));
+}
 
 export function hasDiscordWebhook() {
   return Boolean(

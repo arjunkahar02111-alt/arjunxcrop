@@ -356,16 +356,25 @@ export function AdminPage() {
         </div>
       )}
 
-      {/* Ephemeral storage warning on Vercel serverless */}
+      {/* Database connection status banner */}
+      {overview?.storageMode === 'mongodb' && (
+        <div className="mt-5 flex items-center gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.08] px-4 py-3 text-xs text-emerald-200">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
+          <p>
+            <strong className="text-emerald-100">MongoDB Atlas connected</strong> — Users, orders,
+            licenses, and audit logs are permanently synced across all serverless instances.
+          </p>
+        </div>
+      )}
       {overview?.storageMode === 'ephemeral-tmp' && (
         <div className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
           <div>
             <p className="font-bold text-amber-100">Temporary serverless storage active (`/tmp`)</p>
             <p className="mt-0.5 text-amber-200/85">
-              On Vercel without a persistent cloud database, records can reset on cold starts or
-              redeploys. Connect Supabase/Neon Postgres or host via Docker/Render with a persistent
-              disk for permanent production records.
+              Set <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono">MONGODB_URI</code>{' '}
+              in Vercel Environment Variables and redeploy to switch to permanent MongoDB Atlas
+              storage.
             </p>
           </div>
         </div>

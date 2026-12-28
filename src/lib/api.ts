@@ -112,7 +112,7 @@ export interface ApiCheckoutResponse {
 }
 
 export interface ApiAdminOverview {
-  storageMode?: 'persistent-disk' | 'ephemeral-tmp';
+  storageMode?: 'mongodb' | 'persistent-disk' | 'ephemeral-tmp';
   usersCount: number;
   activeUsersCount?: number;
   suspendedUsersCount?: number;

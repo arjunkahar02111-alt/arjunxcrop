@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CONFIG } from './config.js';
+import { MongoClient } from 'mongodb';
+import { CONFIG, hasMongoDb } from './config.js';
 
 const DB_FILE = path.join(CONFIG.dataDir, 'arjunx-db.json');
 
@@ -15,14 +16,169 @@ const EMPTY_STATE = {
   auditLogs: [],
 };
 
-let state = null;
+let state = structuredClone(EMPTY_STATE);
 let writeQueue = Promise.resolve();
+let mongoReady = false;
+let mongoLastSyncAt = 0;
+
+function stripMongoId(doc) {
+  if (!doc) return doc;
+  const { _id, ...rest } = doc;
+  return rest;
+}
+
+function getStorageMode() {
+  if (hasMongoDb()) return 'mongodb';
+  if (CONFIG.isVercel && !process.env.DATA_DIR) return 'ephemeral-tmp';
+  return 'persistent-disk';
+}
+
+export function getActiveStorageMode() {
+  return getStorageMode();
+}
+
+async function getMongoDb() {
+  if (!globalThis.__arjunxMongoPromise) {
+    const client = new MongoClient(CONFIG.mongo.uri, {
+      maxPoolSize: 5,
+      serverSelectionTimeoutMS: 8000,
+    });
+    globalThis.__arjunxMongoPromise = client.connect().then(async (connected) => {
+      const db = connected.db(CONFIG.mongo.dbName);
+      // Create safe indexes once per warm container
+      await Promise.all([
+        db.collection('users').createIndex({ email: 1 }, { unique: true }).catch(() => {}),
+        db.collection('sessions').createIndex({ tokenHash: 1 }, { unique: true }).catch(() => {}),
+        db.collection('orders').createIndex({ orderNumber: 1 }, { unique: true }).catch(() => {}),
+        db.collection('orders').createIndex({ userId: 1 }).catch(() => {}),
+        db.collection('audit_logs').createIndex({ createdAt: -1 }).catch(() => {}),
+      ]);
+      return db;
+    });
+    globalThis.__arjunxMongoPromise.catch(() => {
+      globalThis.__arjunxMongoPromise = null;
+    });
+  }
+  return globalThis.__arjunxMongoPromise;
+}
+
+async function loadFromMongo() {
+  const db = await getMongoDb();
+  const [users, sessions, revoked, carts, orders, resets, auditLogs] = await Promise.all([
+    db.collection('users').find({}).toArray(),
+    db.collection('sessions').find({}).toArray(),
+    db.collection('revoked_sessions').find({}).toArray(),
+    db.collection('carts').find({}).toArray(),
+    db.collection('orders').find({}).toArray(),
+    db.collection('password_resets').find({}).toArray(),
+    db.collection('audit_logs').find({}).sort({ createdAt: -1 }).limit(500).toArray(),
+  ]);
+
+  const cartsMap = {};
+  for (const c of carts) {
+    cartsMap[String(c._id)] = Array.isArray(c.items) ? c.items : [];
+  }
+
+  state = {
+    version: 2,
+    users: users.map(stripMongoId),
+    sessions: sessions.map(stripMongoId),
+    revokedSessionIds: revoked.map((r) => String(r._id)),
+    carts: cartsMap,
+    orders: orders.map(stripMongoId),
+    passwordResets: resets.map(stripMongoId),
+    auditLogs: auditLogs.map(stripMongoId).reverse(),
+  };
+  mongoReady = true;
+  mongoLastSyncAt = Date.now();
+  pruneExpired();
+  return state;
+}
+
+function snapshotIds(s) {
+  return {
+    users: new Set(s.users.map((u) => u.id)),
+    sessions: new Set(s.sessions.map((x) => x.id)),
+    revoked: new Set(s.revokedSessionIds),
+    carts: new Set(Object.keys(s.carts)),
+    orders: new Set(s.orders.map((o) => o.id)),
+    resets: new Set(s.passwordResets.map((r) => r.id)),
+    auditLogs: new Set(s.auditLogs.map((a) => a.id)),
+  };
+}
+
+async function syncArrayDiff(col, nextItems, prevIdSet, getId) {
+  const ops = [];
+  const nextIds = new Set();
+
+  for (const item of nextItems) {
+    const id = getId(item);
+    nextIds.add(id);
+    ops.push({
+      replaceOne: {
+        filter: { _id: id },
+        replacement: { _id: id, ...item },
+        upsert: true,
+      },
+    });
+  }
+
+  const removedIds = [];
+  for (const prevId of prevIdSet) {
+    if (!nextIds.has(prevId)) removedIds.push(prevId);
+  }
+  if (removedIds.length > 0) {
+    ops.push({
+      deleteMany: { filter: { _id: { $in: removedIds } } },
+    });
+  }
+
+  if (ops.length > 0) {
+    await col.bulkWrite(ops, { ordered: false });
+  }
+}
+
+async function flushDiffToMongo(prevIds) {
+  const db = await getMongoDb();
+  const tasks = [
+    syncArrayDiff(db.collection('users'), state.users, prevIds.users, (u) => u.id),
+    syncArrayDiff(db.collection('sessions'), state.sessions, prevIds.sessions, (x) => x.id),
+    syncArrayDiff(
+      db.collection('revoked_sessions'),
+      state.revokedSessionIds.map((id) => ({ id })),
+      prevIds.revoked,
+      (r) => r.id
+    ),
+    syncArrayDiff(
+      db.collection('carts'),
+      Object.entries(state.carts).map(([userId, items]) => ({ userId, items })),
+      prevIds.carts,
+      (c) => c.userId
+    ),
+    syncArrayDiff(db.collection('orders'), state.orders, prevIds.orders, (o) => o.id),
+    syncArrayDiff(db.collection('password_resets'), state.passwordResets, prevIds.resets, (r) => r.id),
+    syncArrayDiff(db.collection('audit_logs'), state.auditLogs, prevIds.auditLogs, (a) => a.id),
+  ];
+  await Promise.all(tasks);
+  mongoLastSyncAt = Date.now();
+}
 
 async function ensureDir() {
   await fs.mkdir(CONFIG.dataDir, { recursive: true });
 }
 
 export async function initDb() {
+  if (hasMongoDb()) {
+    try {
+      await loadFromMongo();
+      console.log(`[db] Connected to MongoDB database "${CONFIG.mongo.dbName}"`);
+      return state;
+    } catch (err) {
+      console.error('[db] MongoDB connection failed:', err.message);
+      throw err;
+    }
+  }
+
   await ensureDir();
   try {
     const raw = await fs.readFile(DB_FILE, 'utf8');
@@ -42,10 +198,19 @@ export async function initDb() {
       console.error('[db] Failed to read existing DB, initializing fresh state:', err.message);
     }
     state = structuredClone(EMPTY_STATE);
-    await persist();
+    await persistFile();
   }
   pruneExpired();
   return state;
+}
+
+/** Reloads latest state from MongoDB Atlas so all serverless instances stay in sync. */
+export async function syncDb({ force = false, maxAgeMs = 1500 } = {}) {
+  if (!hasMongoDb()) return state;
+  if (!force && mongoReady && Date.now() - mongoLastSyncAt < maxAgeMs) {
+    return state;
+  }
+  return loadFromMongo();
 }
 
 function getState() {
@@ -62,12 +227,15 @@ function pruneExpired() {
   s.passwordResets = s.passwordResets.filter(
     (rec) => !rec.usedAt && new Date(rec.expiresAt).getTime() > now
   );
+  if (s.revokedSessionIds.length > 500) {
+    s.revokedSessionIds = s.revokedSessionIds.slice(-500);
+  }
   if (s.auditLogs.length > 500) {
     s.auditLogs = s.auditLogs.slice(-500);
   }
 }
 
-async function persist() {
+async function persistFile() {
   const snapshot = JSON.stringify(getState(), null, 2);
   const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
   writeQueue = writeQueue.then(async () => {
@@ -79,10 +247,23 @@ async function persist() {
 }
 
 export async function mutateDb(fn) {
+  if (hasMongoDb()) {
+    const op = writeQueue.then(async () => {
+      await loadFromMongo();
+      const prevIds = snapshotIds(getState());
+      const result = await fn(getState());
+      pruneExpired();
+      await flushDiffToMongo(prevIds);
+      return result;
+    });
+    writeQueue = op.catch(() => {});
+    return op;
+  }
+
   const s = getState();
   pruneExpired();
   const result = await fn(s);
-  await persist();
+  await persistFile();
   return result;
 }
 

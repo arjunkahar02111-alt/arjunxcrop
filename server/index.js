@@ -21,7 +21,7 @@ import {
   notifyDiscordOrder,
   notifyDiscordSignup,
 } from './integrations.js';
-import { initDb, mutateDb, readDb } from './db.js';
+import { getActiveStorageMode, initDb, mutateDb, readDb, syncDb } from './db.js';
 import {
   clearFailedLogins,
   createToken,
@@ -42,7 +42,11 @@ import {
 import { sendOrderReceiptEmail, sendPasswordResetEmail } from './email.js';
 import { createRazorpayOrder, verifyRazorpaySignature } from './payments.js';
 
-await initDb();
+try {
+  await initDb();
+} catch (err) {
+  console.error('[startup] Deferred DB init after error:', err?.message || err);
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -76,6 +80,26 @@ app.use(
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
   })
 );
+
+// Keep MongoDB state fresh across serverless containers
+app.use('/api', async (req, res, next) => {
+  if (
+    req.path === '/health' ||
+    req.path === '/config' ||
+    req.path === '/catalog' ||
+    req.path === '/rates' ||
+    req.path === '/community/discord'
+  ) {
+    return next();
+  }
+  try {
+    await syncDb({ force: req.path.startsWith('/admin') });
+    return next();
+  } catch (err) {
+    console.error('[db:sync]', err?.message || err);
+    return res.status(503).json({ error: 'Database temporarily unavailable. Please retry.' });
+  }
+});
 
 // Prevent browsers/proxies from caching API responses
 app.use('/api', (_req, res, next) => {
@@ -416,6 +440,7 @@ app.get('/api/config', (_req, res) => {
     discordOAuthEnabled: hasDiscordOAuth(),
     googleOAuthEnabled: hasGoogleOAuth(),
     discordWebhookEnabled: hasDiscordWebhook(),
+    storageMode: getActiveStorageMode(),
   });
 });
 
@@ -1255,7 +1280,7 @@ function buildOverviewData(db) {
     }));
 
   return {
-    storageMode: CONFIG.isVercel && !process.env.DATA_DIR ? 'ephemeral-tmp' : 'persistent-disk',
+    storageMode: getActiveStorageMode(),
     usersCount: db.users.length,
     activeUsersCount: db.users.filter((u) => (u.status || 'active') === 'active').length,
     suspendedUsersCount: db.users.filter((u) => u.status === 'suspended').length,
