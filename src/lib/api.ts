@@ -21,6 +21,15 @@ export interface ApiAppConfig {
   discordOAuthEnabled: boolean;
   googleOAuthEnabled: boolean;
   discordWebhookEnabled?: boolean;
+  vehicleOsintEnabled?: boolean;
+}
+
+export interface ApiVehicleOsintResponse {
+  ok: boolean;
+  query: string;
+  cached: boolean;
+  fetchedAt: string;
+  data: unknown;
 }
 
 export interface ApiDiscordCommunity {
@@ -208,6 +217,13 @@ export const api = {
   getConfig: () => request<ApiAppConfig>('/api/config'),
   getDiscordCommunity: () => request<ApiDiscordCommunity>('/api/community/discord'),
   getFxRates: () => request<ApiFxRates>('/api/rates'),
+  osint: {
+    lookupVehicle: (payload: { number: string; acceptedTerms: boolean }) =>
+      request<ApiVehicleOsintResponse>('/api/osint/vehicle', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+  },
 
   auth: {
     me: () => request<{ user: ApiUser; stats: ApiAuthStats }>('/api/auth/me'),

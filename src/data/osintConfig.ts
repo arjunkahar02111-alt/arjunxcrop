@@ -25,7 +25,17 @@ export interface OsintServiceEntry {
  * Add or update specific OSINT services here whenever ready.
  * The /osint page renders directly from this array.
  */
-export const OSINT_SERVICES: OsintServiceEntry[] = [];
+export const OSINT_SERVICES: OsintServiceEntry[] = [
+  {
+    id: 'vehicle-lookup',
+    name: 'Vehicle Registration Lookup',
+    tag: 'Vehicle OSINT',
+    description:
+      'Query publicly indexed vehicle registration records via an authenticated, rate-limited server proxy with structured field parsing.',
+    turnaround: 'Instant API',
+    status: 'Active',
+  },
+];
 
 export const OSINT_PERMITTED = [
   'Analysis of strictly publicly available and lawfully indexed records',

@@ -76,7 +76,21 @@ export const CONFIG = {
     uri: (process.env.MONGODB_URI || '').trim(),
     dbName: (process.env.MONGODB_DB_NAME || 'arjunx').trim(),
   },
+  osint: {
+    vehicleApiUrl: (process.env.OSINT_VEHICLE_API_URL || '').trim(),
+    vehicleApiKey: (process.env.OSINT_VEHICLE_API_KEY || '').trim(),
+    vehicleApiToken: (process.env.OSINT_VEHICLE_API_TOKEN || '').trim(),
+  },
 };
+
+export function hasVehicleOsint() {
+  return Boolean(
+    CONFIG.osint.vehicleApiUrl &&
+      /^https:\/\//.test(CONFIG.osint.vehicleApiUrl) &&
+      CONFIG.osint.vehicleApiKey &&
+      CONFIG.osint.vehicleApiToken
+  );
+}
 
 export function hasMongoDb() {
   return Boolean(CONFIG.mongo.uri && /^mongodb(\+srv)?:\/\//.test(CONFIG.mongo.uri));

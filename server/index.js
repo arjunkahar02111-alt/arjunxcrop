@@ -13,11 +13,13 @@ import {
   hasGoogleOAuth,
   hasRazorpay,
   hasSmtp,
+  hasVehicleOsint,
 } from './config.js';
 import { CATALOG_PRODUCTS, CURRENCY_RATES, resolveCatalogItem } from './catalog.js';
 import {
   fetchDiscordCommunity,
   fetchLiveFxRates,
+  lookupVehicleOsint,
   notifyDiscordOrder,
   notifyDiscordSignup,
 } from './integrations.js';
@@ -440,7 +442,72 @@ app.get('/api/config', (_req, res) => {
     discordOAuthEnabled: hasDiscordOAuth(),
     googleOAuthEnabled: hasGoogleOAuth(),
     discordWebhookEnabled: hasDiscordWebhook(),
+    vehicleOsintEnabled: hasVehicleOsint(),
     storageMode: getActiveStorageMode(),
+  });
+});
+
+// ========================
+// OSINT API (Authenticated + Rate-Limited Proxy)
+// ========================
+const osintVehicleSchema = z.object({
+  number: z
+    .string()
+    .trim()
+    .min(5, 'Enter a valid vehicle registration number.')
+    .max(20, 'Registration number is too long.'),
+  acceptedTerms: z.literal(true, {
+    errorMap: () => ({ message: 'Please confirm acceptance of the OSINT Terms & AUP.' }),
+  }),
+});
+
+const osintLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many lookups. Please wait a minute before trying again.' },
+});
+
+function maskPlate(plate) {
+  const s = String(plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (s.length <= 4) return '****';
+  return `${s.slice(0, 4)}${'*'.repeat(Math.max(2, s.length - 6))}${s.slice(-2)}`;
+}
+
+app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
+  const parsed = osintVehicleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid lookup request.',
+      code: 'VALIDATION_ERROR',
+    });
+  }
+
+  const result = await lookupVehicleOsint(parsed.data.number);
+  if (!result.ok) {
+    return res.status(result.status || 502).json({
+      error: result.error,
+      code: result.code,
+    });
+  }
+
+  await mutateDb((db) => {
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'osint.vehicle.lookup',
+      targetType: 'osint',
+      targetId: maskPlate(result.query),
+      summary: `Vehicle OSINT lookup (${maskPlate(result.query)})`,
+    });
+  });
+
+  return res.json({
+    ok: true,
+    query: result.query,
+    cached: result.cached,
+    fetchedAt: result.fetchedAt,
+    data: result.data,
   });
 });
 

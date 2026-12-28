@@ -22,6 +22,7 @@ import {
   OSINT_WORKFLOW,
 } from '../data/osintConfig';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { VehicleOsintConsole } from '../components/ui/VehicleOsintConsole';
 import { cn } from '../utils/format';
 
 export function OsintPage() {
@@ -80,6 +81,11 @@ export function OsintPage() {
         </div>
       </section>
 
+      {/* LIVE VEHICLE OSINT LOOKUP CONSOLE */}
+      <section className="mt-16">
+        <VehicleOsintConsole />
+      </section>
+
       {/* SERVICE CATALOG (modular — ready for specific service listings) */}
       <section id="services" className="mt-20 scroll-mt-28">
         <div className="mb-8 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
@@ -114,13 +120,22 @@ export function OsintPage() {
                   <p className="mt-2 text-sm leading-relaxed text-zinc-400">{service.description}</p>
                 </div>
                 <div className="mt-6 flex items-center justify-between border-t border-white/[0.07] pt-4">
-                  <span className="text-xs font-semibold text-emerald-400">{service.status}</span>
-                  <Link
-                    to="/contact"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-200 transition hover:text-red-400"
-                  >
-                    Inquire <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
+                  <span className="text-xs font-semibold text-zinc-300">{service.status}</span>
+                  {service.id === 'vehicle-lookup' ? (
+                    <a
+                      href="#vehicle-lookup"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-red-400 transition hover:text-red-300"
+                    >
+                      Open Console <ArrowRight className="h-3.5 w-3.5" />
+                    </a>
+                  ) : (
+                    <Link
+                      to="/contact"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-200 transition hover:text-red-400"
+                    >
+                      Inquire <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  )}
                 </div>
               </SpotlightCard>
             ))}

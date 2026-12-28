@@ -1,11 +1,14 @@
-import { CONFIG, hasDiscordWebhook } from './config.js';
+import { CONFIG, hasDiscordWebhook, hasVehicleOsint } from './config.js';
 import { CURRENCY_RATES, formatInr } from './catalog.js';
 
 const DISCORD_TTL_MS = 5 * 60 * 1000;
 const FX_TTL_MS = 6 * 60 * 60 * 1000;
+const VEHICLE_CACHE_TTL_MS = 2 * 60 * 1000;
+const VEHICLE_CACHE_MAX = 100;
 
 let discordCache = { data: null, expiresAt: 0 };
 let fxCache = { data: null, expiresAt: 0 };
+const vehicleCache = new Map();
 
 function buildFallbackRates() {
   const rates = {};
@@ -170,4 +173,130 @@ export function notifyDiscordOrder({ order, user }) {
     ],
     timestamp: new Date().toISOString(),
   });
+}
+
+/**
+ * Proxies authorized vehicle registration lookups through server-side env vars.
+ * Never exposes upstream endpoint URL, api_key, or token to clients or error messages.
+ */
+export async function lookupVehicleOsint(rawNumber) {
+  if (!hasVehicleOsint()) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'OSINT_NOT_CONFIGURED',
+      error: 'Vehicle lookup service is awaiting server configuration.',
+    };
+  }
+
+  const normalized = String(rawNumber || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+
+  if (!/^[A-Z0-9]{5,15}$/.test(normalized)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_VEHICLE_NUMBER',
+      error: 'Enter a valid alphanumeric vehicle registration number (5–15 characters).',
+    };
+  }
+
+  const now = Date.now();
+  const cached = vehicleCache.get(normalized);
+  if (cached && cached.expiresAt > now) {
+    return {
+      ok: true,
+      query: normalized,
+      cached: true,
+      fetchedAt: cached.fetchedAt,
+      data: cached.data,
+    };
+  }
+
+  let targetUrl;
+  try {
+    targetUrl = new URL(CONFIG.osint.vehicleApiUrl);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: 'OSINT_NOT_CONFIGURED',
+      error: 'Vehicle lookup endpoint URL is misconfigured.',
+    };
+  }
+
+  targetUrl.searchParams.set('api_key', CONFIG.osint.vehicleApiKey);
+  targetUrl.searchParams.set('token', CONFIG.osint.vehicleApiToken);
+  targetUrl.searchParams.set('number', normalized);
+
+  try {
+    const res = await fetch(targetUrl.toString(), {
+      method: 'GET',
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        Accept: 'application/json, text/plain;q=0.9',
+        'User-Agent': 'ArjunXCorporation-OSINT-Proxy/1.0',
+      },
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    let parsed = null;
+    if (contentType.includes('application/json')) {
+      parsed = await res.json().catch(() => null);
+    } else {
+      const text = await res.text().catch(() => '');
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text.trim() ? { raw: text.trim().slice(0, 4000) } : null;
+      }
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 404 ? 404 : 502,
+        code: 'OSINT_UPSTREAM_ERROR',
+        error:
+          res.status === 404
+            ? 'No public record found for that registration number.'
+            : 'Upstream lookup service returned an error. Please try again shortly.',
+      };
+    }
+
+    if (!parsed || (typeof parsed === 'object' && Object.keys(parsed).length === 0)) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'OSINT_NO_RECORD',
+        error: 'No record returned for that registration number.',
+      };
+    }
+
+    const fetchedAt = new Date().toISOString();
+    if (vehicleCache.size >= VEHICLE_CACHE_MAX) {
+      const oldestKey = vehicleCache.keys().next().value;
+      if (oldestKey) vehicleCache.delete(oldestKey);
+    }
+    vehicleCache.set(normalized, { data: parsed, fetchedAt, expiresAt: now + VEHICLE_CACHE_TTL_MS });
+
+    return {
+      ok: true,
+      query: normalized,
+      cached: false,
+      fetchedAt,
+      data: parsed,
+    };
+  } catch (err) {
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    return {
+      ok: false,
+      status: timedOut ? 504 : 502,
+      code: timedOut ? 'OSINT_TIMEOUT' : 'OSINT_UPSTREAM_ERROR',
+      error: timedOut
+        ? 'Upstream lookup timed out. Please retry in a moment.'
+        : 'Unable to reach the vehicle lookup provider right now.',
+    };
+  }
 }
