@@ -25,6 +25,82 @@ export function safeCompare(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function getSessionSecret() {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  // Stable cross-container fallback derived from configured provider secrets
+  const seed =
+    process.env.DISCORD_CLIENT_SECRET ||
+    process.env.GOOGLE_CLIENT_SECRET ||
+    process.env.RAZORPAY_KEY_SECRET ||
+    'arjunx-local-dev-secret-change-me';
+  return crypto.createHash('sha256').update(`ax-hmac:${seed}`).digest('hex');
+}
+
+function b64urlEncode(input) {
+  return Buffer.from(input, 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function b64urlDecode(input) {
+  const normalized = String(input || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (normalized.length % 4)) % 4;
+  return Buffer.from(normalized + '='.repeat(padLen), 'base64').toString('utf8');
+}
+
+/** Issues an HMAC-SHA256 signed stateless session token valid across Vercel containers. */
+export function signSessionToken({ sid, user, expiresAtMs }) {
+  const payload = {
+    sid,
+    uid: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    oauthProvider: user.oauthProvider || null,
+    createdAt: user.createdAt,
+    exp: expiresAtMs,
+  };
+  const body = b64urlEncode(JSON.stringify(payload));
+  const data = `v1.${body}`;
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(data)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  return `${data}.${sig}`;
+}
+
+export function verifySessionToken(token) {
+  if (typeof token !== 'string' || !token.startsWith('v1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [ver, body, sig] = parts;
+  if (ver !== 'v1' || !body || !sig) return null;
+  const data = `${ver}.${body}`;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(data)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  if (!safeCompare(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(b64urlDecode(body));
+    if (!parsed || typeof parsed.uid !== 'string' || typeof parsed.exp !== 'number') return null;
+    if (parsed.exp <= Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function createToken() {
   return crypto.randomBytes(32).toString('hex');
 }

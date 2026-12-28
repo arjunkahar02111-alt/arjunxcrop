@@ -283,6 +283,14 @@ export const api = {
   },
 
   admin: {
+    bootstrap: () =>
+      request<{
+        overview: ApiAdminOverview;
+        users: ApiAdminUserRow[];
+        orders: ApiAdminOrderRow[];
+        licenses: ApiAdminLicenseRow[];
+        auditLogs: ApiAuditLog[];
+      }>('/api/admin/bootstrap'),
     overview: () => request<ApiAdminOverview>('/api/admin/overview'),
     users: (params?: { q?: string; role?: string; status?: string }) => {
       const qs = new URLSearchParams();

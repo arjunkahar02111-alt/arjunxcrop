@@ -34,8 +34,10 @@ import {
   recordFailedLogin,
   safeCompare,
   safeUser,
+  signSessionToken,
   toCsv,
   verifyPassword,
+  verifySessionToken,
 } from './security.js';
 import { sendOrderReceiptEmail, sendPasswordResetEmail } from './email.js';
 import { createRazorpayOrder, verifyRazorpaySignature } from './payments.js';
@@ -168,6 +170,49 @@ function getAuthenticatedSession(req) {
   if (!raw) return null;
   const tokenHash = hashToken(raw);
   const db = readDb();
+
+  // 1. Verify HMAC-signed cross-container session token first
+  if (raw.startsWith('v1.')) {
+    const payload = verifySessionToken(raw);
+    if (!payload) return null;
+
+    // Respect explicit server-side revocation when tracked in this instance
+    const revokedSet = db.revokedSessionIds || [];
+    if (Array.isArray(revokedSet) && revokedSet.includes(payload.sid)) {
+      return null;
+    }
+
+    const dbUser = db.users.find((u) => u.id === payload.uid);
+    if (dbUser) {
+      if (dbUser.status === 'suspended') return null;
+      return {
+        session: { id: payload.sid, userId: dbUser.id, expiresAt: new Date(payload.exp).toISOString() },
+        user: dbUser,
+        raw,
+      };
+    }
+
+    // Reconstruct verified user from signed token when hitting a cold serverless container
+    const role = payload.email === CONFIG.adminEmail ? 'admin' : payload.role || 'user';
+    const hydratedUser = {
+      id: payload.uid,
+      name: payload.name,
+      email: payload.email,
+      passwordHash: null,
+      salt: null,
+      role,
+      status: 'active',
+      oauthProvider: payload.oauthProvider || null,
+      createdAt: payload.createdAt || new Date().toISOString(),
+    };
+    return {
+      session: { id: payload.sid, userId: hydratedUser.id, expiresAt: new Date(payload.exp).toISOString() },
+      user: hydratedUser,
+      raw,
+    };
+  }
+
+  // 2. Fallback lookup for legacy opaque session tokens
   const session = db.sessions.find((s) => s.tokenHash === tokenHash);
   if (!session) return null;
   const user = db.users.find((u) => u.id === session.userId);
@@ -212,14 +257,20 @@ function requireAdmin(req, res, next) {
 }
 
 async function issueSession(req, res, userId, remember = true) {
-  const rawToken = createToken();
+  const sessionId = randomId();
   const ttlDays = remember ? CONFIG.sessionRememberTtlDays : CONFIG.sessionTtlDays;
-  const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAtMs = Date.now() + ttlDays * 24 * 60 * 60 * 1000;
+  const expiresAt = new Date(expiresAtMs).toISOString();
+
+  const user = readDb().users.find((u) => u.id === userId);
+  if (!user) throw new Error('Cannot issue session for unknown user');
+
+  const signedToken = signSessionToken({ sid: sessionId, user, expiresAtMs });
 
   await mutateDb((db) => {
     db.sessions.push({
-      id: randomId(),
-      tokenHash: hashToken(rawToken),
+      id: sessionId,
+      tokenHash: hashToken(signedToken),
       userId,
       expiresAt,
       createdAt: new Date().toISOString(),
@@ -227,7 +278,7 @@ async function issueSession(req, res, userId, remember = true) {
     });
   });
 
-  res.cookie(CONFIG.sessionCookieName, rawToken, {
+  res.cookie(CONFIG.sessionCookieName, signedToken, {
     httpOnly: true,
     sameSite: 'lax',
     secure: CONFIG.cookieSecure,
@@ -235,7 +286,7 @@ async function issueSession(req, res, userId, remember = true) {
     path: '/',
   });
 
-  return rawToken;
+  return signedToken;
 }
 
 function clearSessionCookie(res) {
@@ -468,6 +519,11 @@ app.post('/api/auth/logout', async (req, res) => {
   if (auth) {
     await mutateDb((db) => {
       db.sessions = db.sessions.filter((s) => s.id !== auth.session.id);
+      if (!Array.isArray(db.revokedSessionIds)) db.revokedSessionIds = [];
+      db.revokedSessionIds.push(auth.session.id);
+      if (db.revokedSessionIds.length > 500) {
+        db.revokedSessionIds = db.revokedSessionIds.slice(-500);
+      }
     });
   }
   clearSessionCookie(res);
@@ -1144,8 +1200,7 @@ const adminLicensePatchSchema = z.object({
   status: z.enum(['active', 'revoked']),
 });
 
-app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
-  const db = readDb();
+function buildOverviewData(db) {
   const paidOrders = db.orders.filter((o) => o.status === 'paid');
   const revenueInr = paidOrders.reduce((sum, o) => sum + o.totalInr, 0);
   const allLicenses = buildLicenseRows(db);
@@ -1199,7 +1254,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
       createdAt: o.createdAt,
     }));
 
-  return res.json({
+  return {
     storageMode: CONFIG.isVercel && !process.env.DATA_DIR ? 'ephemeral-tmp' : 'persistent-disk',
     usersCount: db.users.length,
     activeUsersCount: db.users.filter((u) => (u.status || 'active') === 'active').length,
@@ -1215,7 +1270,32 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
     revenueByDay: [...dayBuckets.values()],
     topProducts,
     recentOrders,
+  };
+}
+
+/** Single-request admin bootstrap eliminates parallel cold-start waterfalls on Vercel. */
+app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
+  const db = readDb();
+  const users = buildUserRows(db).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  const orders = buildOrderRows(db);
+  const licenses = buildLicenseRows(db);
+  const auditLogs = [...(db.auditLogs || [])]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 120);
+
+  return res.json({
+    overview: buildOverviewData(db),
+    users,
+    orders,
+    licenses,
+    auditLogs,
   });
+});
+
+app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
+  return res.json(buildOverviewData(readDb()));
 });
 
 app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {

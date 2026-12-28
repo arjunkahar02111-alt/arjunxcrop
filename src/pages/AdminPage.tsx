@@ -23,6 +23,7 @@ import {
 import { SITE_CONFIG } from '../data/siteConfig';
 import {
   api,
+  ApiError,
   type ApiAdminLicenseRow,
   type ApiAdminOrderRow,
   type ApiAdminOverview,
@@ -52,6 +53,9 @@ export function AdminPage() {
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [refreshing, setRefreshing] = useState(false);
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
 
   const [overview, setOverview] = useState<ApiAdminOverview | null>(null);
   const [users, setUsers] = useState<ApiAdminUserRow[]>([]);
@@ -89,29 +93,37 @@ export function AdminPage() {
   const loadAll = useCallback(async () => {
     if (!user || user.role !== 'admin') return;
     setRefreshing(true);
+    setLoadError(null);
     try {
-      const [ov, uRes, oRes, lRes, aRes] = await Promise.all([
-        api.admin.overview(),
-        api.admin.users(),
-        api.admin.orders(),
-        api.admin.licenses(),
-        api.admin.audit(),
-      ]);
-      setOverview(ov);
-      setUsers(uRes.users);
-      setOrders(oRes.orders);
-      setLicenses(lRes.licenses);
-      setAuditLogs(aRes.logs);
+      const data = await api.admin.bootstrap();
+      setOverview(data.overview);
+      setUsers(data.users);
+      setOrders(data.orders);
+      setLicenses(data.licenses);
+      setAuditLogs(data.auditLogs);
+      setLastUpdatedAt(new Date());
+      setInitialLoaded(true);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        showToast({
+          title: 'Session expired',
+          description: 'Please sign in again to access the Admin Console.',
+          variant: 'info',
+        });
+        navigate('/signin?redirect=/admin', { replace: true });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'Unable to load live admin data.';
+      setLoadError(msg);
       showToast({
         title: 'Failed to load admin data',
-        description: err instanceof Error ? err.message : 'Please try again.',
+        description: msg,
         variant: 'error',
       });
     } finally {
       setRefreshing(false);
     }
-  }, [user, showToast]);
+  }, [user, navigate, showToast]);
 
   useEffect(() => {
     if (isAuthenticated && user?.role === 'admin') {
@@ -312,16 +324,37 @@ export function AdminPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          disabled={refreshing}
-          className="inline-flex w-fit items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white disabled:opacity-60"
-        >
-          <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-          Refresh Data
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          {lastUpdatedAt && (
+            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 font-mono text-[11px] font-medium text-emerald-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+              Live · {lastUpdatedAt.toLocaleTimeString()}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            disabled={refreshing}
+            className="inline-flex w-fit items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white disabled:opacity-60"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+            Refresh Data
+          </button>
+        </div>
       </div>
+
+      {loadError && (
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4 text-xs text-red-200">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="rounded-full border border-red-400/40 px-3 py-1 font-bold text-white hover:bg-red-500/20"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Ephemeral storage warning on Vercel serverless */}
       {overview?.storageMode === 'ephemeral-tmp' && (
@@ -374,8 +407,18 @@ export function AdminPage() {
 
       {/* TAB CONTENT */}
       <div className="mt-6">
+        {!initialLoaded && refreshing && (
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-28 animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.03]"
+              />
+            ))}
+          </div>
+        )}
         {/* 1. OVERVIEW */}
-        {tab === 'overview' && (
+        {initialLoaded && tab === 'overview' && (
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <SpotlightCard className="p-5">
