@@ -787,27 +787,82 @@ body.lightbox-open .mobile-dock-root {
   transition: opacity 260ms ease;
 }
 
-/* Returning-client welcome bar subtle sheen border */
-.ax-welcome-card {
-  background: rgba(255, 255, 255, 0.09);
+/* Returning-client welcome nameplate strip (obsidian-crimson + diagonal glint) */
+.ax-welcome-strip {
   box-shadow:
-    0 20px 44px -22px rgba(0, 0, 0, 0.9),
-    0 0 32px -18px rgba(239, 68, 68, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 34px -18px rgba(0, 0, 0, 0.9),
+    0 0 28px -16px rgba(239, 68, 68, 0.5);
+  transition: border-color 260ms ease, box-shadow 260ms ease;
 }
 
-.ax-welcome-card::before {
+.ax-welcome-strip:hover {
+  border-color: rgba(239, 68, 68, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 16px 38px -16px rgba(0, 0, 0, 0.92),
+    0 0 36px -14px rgba(239, 68, 68, 0.65);
+}
+
+.ax-welcome-strip::after {
   content: "";
   position: absolute;
-  inset: -65%;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg 260deg,
-    rgba(239, 68, 68, 0.25) 300deg,
-    rgba(254, 202, 202, 0.65) 338deg,
-    transparent 360deg
+  inset: -40% auto -40% -35%;
+  width: 34%;
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.11) 48%,
+    rgba(248, 113, 113, 0.16) 54%,
+    transparent 100%
   );
-  animation: spin-around 7.5s linear infinite;
+  transform: translateX(-100%) skewX(-20deg);
+  animation: ax-strip-glint 6.5s ease-in-out infinite;
   pointer-events: none;
+}
+
+@keyframes ax-strip-glint {
+  0%, 66% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  88%, 100% {
+    transform: translateX(460%) skewX(-20deg);
+  }
+}
+
+/* Guarantee architectural grid cell spotlight hover */
+.ax-grid-cell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    320px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(239, 68, 68, 0.13),
+    transparent 55%
+  );
+  transition: opacity 280ms ease;
+}
+
+.ax-grid-cell:hover::before {
+  opacity: 1;
+}
+
+/* Soft breathing glow orb behind editorial numerals */
+@keyframes ax-orb-breathe {
+  0%, 100% {
+    opacity: 0.68;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.ax-orb-breathe {
+  animation: ax-orb-breathe 5.2s ease-in-out infinite;
 }
 
 /* Crisp typography polish across the storefront */

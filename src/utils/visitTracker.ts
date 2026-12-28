@@ -164,14 +164,6 @@ export function formatRelativeVisit(iso: string | null): string | null {
   return months === 1 ? 'a month ago' : `${months} months ago`;
 }
 
-export function getDayGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour >= 5 && hour < 12) return 'Good morning';
-  if (hour >= 12 && hour < 17) return 'Good afternoon';
-  if (hour >= 17 && hour < 22) return 'Good evening';
-  return 'Welcome back';
-}
-
 export function extractFirstName(fullName: string | undefined | null): string {
   if (!fullName) return '';
   const cleaned = fullName.trim().split(/\s+/)[0] ?? '';

@@ -1,24 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, History, KeyRound, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, X } from 'lucide-react';
 import { PRODUCTS } from '../../data/siteConfig';
 import { useAuth } from '../../context/AuthContext';
 import {
   dismissWelcomeBanner,
   extractFirstName,
   formatRelativeVisit,
-  getDayGreeting,
   isWelcomeBannerDismissed,
   registerSessionVisit,
   type VisitSnapshot,
 } from '../../utils/visitTracker';
 
 /**
- * Personalized, non-generic returning-client & returning-visitor welcome bar.
- * - First-time guest: renders nothing (keeps the hero spotless).
- * - Returning guest (visitCount >= 2): warm restrained glass greeting + last viewed resume link.
- * - Signed-in client: personal name greeting + real license/order context + Dashboard jump.
+ * Editorial returning-client nameplate strip designed to blend seamlessly
+ * with the hero's obsidian-crimson, liquid-chrome typography.
  */
 export function WelcomeBackBar() {
   const { user, stats, loading } = useAuth();
@@ -48,98 +45,104 @@ export function WelcomeBackBar() {
   };
 
   const firstName = extractFirstName(user?.name);
+  const initials = firstName ? firstName.slice(0, 2).toUpperCase() : 'AX';
   const activeLicenses = stats?.activeLicenses ?? 0;
   const ordersCount = stats?.ordersCount ?? 0;
+
+  const metaParts: string[] = [];
+  if (user) {
+    if (activeLicenses > 0) {
+      metaParts.push(`${activeLicenses} active ${activeLicenses === 1 ? 'license' : 'licenses'}`);
+    } else if (ordersCount > 0) {
+      metaParts.push(`${ordersCount} ${ordersCount === 1 ? 'order' : 'orders'}`);
+    } else if (relativeLast) {
+      metaParts.push(`last visit ${relativeLast}`);
+    }
+  } else if (relativeLast) {
+    metaParts.push(`last visit ${relativeLast}`);
+  }
+  if (visit && visit.visitCount >= 2) {
+    metaParts.push(`Visit ${visit.visitCount}`);
+  }
 
   return (
     <AnimatePresence>
       {shouldShow && (
         <motion.div
-          initial={{ opacity: 0, y: 14, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -10, scale: 0.97 }}
-          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-          className="ax-welcome-card relative mb-6 w-full max-w-lg overflow-hidden rounded-2xl p-[1px]"
+          initial={{ opacity: 0, y: -10, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          exit={{ opacity: 0, y: -8, filter: 'blur(4px)' }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="ax-welcome-strip group relative mb-6 inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 overflow-hidden rounded-full border border-white/[0.11] bg-[#0e0305]/78 py-1.5 pr-2 pl-2 backdrop-blur-2xl"
         >
-          <div className="relative flex flex-col gap-3 rounded-[15px] bg-[#0e0406]/88 px-4 py-3.5 backdrop-blur-xl sm:px-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-500/18 text-red-400">
-                    {user ? <KeyRound className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
+          {/* Left crimson pulse / monogram badge */}
+          <div className="flex items-center gap-2.5">
+            {user ? (
+              <span className="brand-badge-orbit inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
+                <span className="brand-badge-inner flex h-full w-full items-center justify-center rounded-full font-display text-[10px] font-bold tracking-wide text-white">
+                  {initials}
+                </span>
+              </span>
+            ) : (
+              <span className="relative ml-1.5 flex h-2 w-2 shrink-0 items-center justify-center">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500/75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500 shadow-[0_0_10px_#ef4444]" />
+              </span>
+            )}
+
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-display text-[13px] font-bold tracking-tight text-white">
+                {user ? (
+                  <>
+                    <span className="blaze-text-gradient">{firstName || 'Member'}</span>
+                    <span className="text-zinc-300 font-medium">, welcome back</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-white">Good to see you</span>{' '}
+                    <span className="blaze-text-gradient">again</span>
+                  </>
+                )}
+              </span>
+
+              {metaParts.length > 0 && (
+                <>
+                  <span className="hidden h-3 w-px bg-white/15 sm:inline-block" aria-hidden="true" />
+                  <span className="hidden font-mono text-[10px] tracking-[0.06em] text-zinc-400 tabular-nums sm:inline">
+                    {metaParts.join(' · ')}
                   </span>
-                  <p className="font-display text-sm font-bold tracking-tight text-white">
-                    {user
-                      ? `${getDayGreeting()}, ${firstName || 'welcome back'}.`
-                      : 'Welcome back.'}
-                  </p>
-                  {visit.visitCount >= 2 && (
-                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-400 tabular-nums">
-                      Visit #{visit.visitCount}
-                    </span>
-                  )}
-                </div>
+                </>
+              )}
+            </div>
+          </div>
 
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                  {user ? (
-                    <>
-                      Thanks for coming back
-                      {activeLicenses > 0
-                        ? ` · ${activeLicenses} active ${activeLicenses === 1 ? 'license' : 'licenses'} ready`
-                        : ordersCount > 0
-                          ? ` · ${ordersCount} ${ordersCount === 1 ? 'order' : 'orders'} in your account`
-                          : relativeLast
-                            ? ` · last seen ${relativeLast}`
-                            : ' · your account is ready'}
-                    </>
-                  ) : (
-                    <>
-                      Thanks for visiting again
-                      {relativeLast ? ` · last here ${relativeLast}` : ''}.
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleDismiss}
-                aria-label="Dismiss welcome message"
-                className="shrink-0 rounded-lg p-1 text-zinc-500 transition hover:bg-white/[0.07] hover:text-zinc-200"
+          {/* Crisp compact action chips */}
+          <div className="flex items-center gap-1.5">
+            {lastProduct && (
+              <Link
+                to={`/products/${lastProduct.slug}`}
+                className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-red-500/45 hover:text-white md:inline-flex"
               >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+                {lastProduct.name}
+              </Link>
+            )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              {user ? (
-                <Link
-                  to="/dashboard"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-red-500/35 bg-red-500/14 px-3 py-1 text-[11px] font-semibold text-white transition hover:border-red-400/60 hover:bg-red-500/24"
-                >
-                  Open Dashboard
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
-              ) : (
-                <Link
-                  to="/signin"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-red-500/35 bg-red-500/14 px-3 py-1 text-[11px] font-semibold text-white transition hover:border-red-400/60 hover:bg-red-500/24"
-                >
-                  Sign In
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
-              )}
+            <Link
+              to={user ? '/dashboard' : '/signin'}
+              className="group/cta inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/14 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:border-red-400/75 hover:bg-red-500/26"
+            >
+              {user ? 'Dashboard' : 'Sign In'}
+              <ArrowUpRight className="h-3 w-3 text-red-300 transition-transform duration-200 group-hover/cta:translate-x-0.5 group-hover/cta:-translate-y-0.5" />
+            </Link>
 
-              {lastProduct && (
-                <Link
-                  to={`/products/${lastProduct.slug}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-white/25 hover:text-white"
-                >
-                  <History className="h-3 w-3 text-red-400" />
-                  Resume {lastProduct.name}
-                </Link>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Dismiss welcome banner"
+              className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-500 transition hover:bg-white/[0.08] hover:text-zinc-200"
+            >
+              <X className="h-3 w-3" />
+            </button>
           </div>
         </motion.div>
       )}
