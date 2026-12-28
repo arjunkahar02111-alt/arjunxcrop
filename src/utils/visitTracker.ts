@@ -164,8 +164,39 @@ export function formatRelativeVisit(iso: string | null): string | null {
   return months === 1 ? 'a month ago' : `${months} months ago`;
 }
 
+/**
+ * Extracts a clean, human-readable display name for greetings.
+ * Examples:
+ *  - "Arjun Kahar"   -> "Arjun"
+ *  - "Arjun_CSE_12"  -> "Arjun"
+ *  - "arjun.dev"     -> "Arjun"
+ */
 export function extractFirstName(fullName: string | undefined | null): string {
   if (!fullName) return '';
-  const cleaned = fullName.trim().split(/\s+/)[0] ?? '';
-  return cleaned.slice(0, 22);
+  const cleaned = fullName.trim();
+  if (!cleaned) return '';
+  // Split on spaces, underscores, hyphens, dots, or slashes
+  const firstToken = cleaned.split(/[\s_\-./]+/).find((part) => part.length > 0) ?? '';
+  // Strip trailing digits if token looks like a handle ("Arjun12" -> "Arjun")
+  const alphaLead = firstToken.replace(/\d+$/, '') || firstToken;
+  const trimmed = alphaLead.slice(0, 18);
+  if (!trimmed) return '';
+  // Capitalize first letter if all-lowercase
+  return trimmed === trimmed.toLowerCase()
+    ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+    : trimmed;
+}
+
+/** Crisp 1-2 character monogram derived cleanly from a user's name. */
+export function getMemberInitials(fullName: string | undefined | null): string {
+  if (!fullName) return 'A';
+  const parts = fullName
+    .trim()
+    .split(/[\s_\-./]+/)
+    .filter((p) => p.length > 0 && /[a-zA-Z]/.test(p));
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  const single = parts[0] ?? fullName.trim();
+  return (single[0] ?? 'A').toUpperCase();
 }

@@ -856,47 +856,49 @@ body.lightbox-open .mobile-dock-root {
   transition: opacity 260ms ease;
 }
 
-/* Returning-client welcome nameplate strip (obsidian-crimson + diagonal glint) */
-.ax-welcome-strip {
+/* Returning-client architectural nameplate strip (obsidian-crimson + laser hairline) */
+.ax-nameplate {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 14px 34px -18px rgba(0, 0, 0, 0.9),
-    0 0 28px -16px rgba(239, 68, 68, 0.5);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 18px 40px -22px rgba(0, 0, 0, 0.95),
+    0 0 28px -18px rgba(239, 68, 68, 0.45);
   transition: border-color 260ms ease, box-shadow 260ms ease;
 }
 
-.ax-welcome-strip:hover {
-  border-color: rgba(239, 68, 68, 0.42);
+.ax-nameplate:hover {
+  border-color: rgba(239, 68, 68, 0.36);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 16px 38px -16px rgba(0, 0, 0, 0.92),
-    0 0 36px -14px rgba(239, 68, 68, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 20px 44px -20px rgba(0, 0, 0, 0.95),
+    0 0 38px -16px rgba(239, 68, 68, 0.65);
 }
 
-.ax-welcome-strip::after {
+.ax-nameplate-spot {
+  opacity: 0;
+  background: radial-gradient(
+    220px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(239, 68, 68, 0.16),
+    transparent 65%
+  );
+  transition: opacity 240ms ease;
+}
+
+.ax-nameplate:hover .ax-nameplate-spot {
+  opacity: 1;
+}
+
+.ax-nameplate-laser {
+  background: rgba(239, 68, 68, 0.18);
+  overflow: hidden;
+}
+
+.ax-nameplate-laser::after {
   content: "";
   position: absolute;
-  inset: -40% auto -40% -35%;
-  width: 34%;
-  background: linear-gradient(
-    108deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.11) 48%,
-    rgba(248, 113, 113, 0.16) 54%,
-    transparent 100%
-  );
-  transform: translateX(-100%) skewX(-20deg);
-  animation: ax-strip-glint 6.5s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes ax-strip-glint {
-  0%, 66% {
-    transform: translateX(-120%) skewX(-20deg);
-  }
-  88%, 100% {
-    transform: translateX(460%) skewX(-20deg);
-  }
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, #ef4444, #fecaca, transparent);
+  animation: laser-glide 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Guarantee architectural grid cell spotlight hover */
