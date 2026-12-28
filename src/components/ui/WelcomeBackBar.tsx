@@ -4,15 +4,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, History, KeyRound, Sparkles, X } from 'lucide-react';
 import { PRODUCTS } from '../../data/siteConfig';
 import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
 import {
   dismissWelcomeBanner,
   extractFirstName,
   formatRelativeVisit,
   getDayGreeting,
-  hasShownWelcomeToastThisSession,
   isWelcomeBannerDismissed,
-  markWelcomeToastShown,
   registerSessionVisit,
   type VisitSnapshot,
 } from '../../utils/visitTracker';
@@ -25,7 +22,6 @@ import {
  */
 export function WelcomeBackBar() {
   const { user, stats, loading } = useAuth();
-  const { showToast } = useToast();
   const [visit, setVisit] = useState<VisitSnapshot | null>(null);
   const [dismissed, setDismissed] = useState(isWelcomeBannerDismissed);
 
@@ -42,39 +38,6 @@ export function WelcomeBackBar() {
     () => formatRelativeVisit(visit?.previousVisitAt ?? null),
     [visit]
   );
-
-  // Fire a single subtle welcome-back toast per session for returning visitors or signed-in clients.
-  useEffect(() => {
-    if (loading || !visit) return;
-    if (hasShownWelcomeToastThisSession()) return;
-
-    if (user) {
-      const first = extractFirstName(user.name);
-      const isReturning = visit.isReturningVisitor || (stats?.ordersCount ?? 0) > 0;
-      showToast({
-        title: first ? `Welcome back, ${first}` : 'Welcome back',
-        description: isReturning
-          ? 'Thanks for visiting again — your workspace is ready.'
-          : 'You are signed in and ready to explore.',
-        variant: 'info',
-        durationMs: 4400,
-      });
-      markWelcomeToastShown();
-      return;
-    }
-
-    if (visit.isReturningVisitor) {
-      showToast({
-        title: 'Thanks for visiting again',
-        description: lastProduct
-          ? `Pick up where you left off with ${lastProduct.name}.`
-          : 'Welcome back to ArjunXCorporation.',
-        variant: 'info',
-        durationMs: 4200,
-      });
-      markWelcomeToastShown();
-    }
-  }, [loading, visit, user, stats, lastProduct, showToast]);
 
   const shouldShow =
     !loading && !dismissed && visit !== null && (Boolean(user) || visit.isReturningVisitor);

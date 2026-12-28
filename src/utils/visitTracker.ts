@@ -1,5 +1,4 @@
 const VISIT_STORAGE_KEY = 'arjunx.visit';
-const WELCOME_SESSION_KEY = 'arjunx.welcome_shown';
 const WELCOME_DISMISSED_KEY = 'arjunx.welcome_dismissed';
 const MAX_RECENT = 4;
 
@@ -129,22 +128,6 @@ export function recordProductView(slug: string): void {
     localStorage.setItem(VISIT_STORAGE_KEY, JSON.stringify(updated));
   } catch {
     // ignore storage errors
-  }
-}
-
-export function hasShownWelcomeToastThisSession(): boolean {
-  try {
-    return sessionStorage.getItem(WELCOME_SESSION_KEY) === '1';
-  } catch {
-    return true;
-  }
-}
-
-export function markWelcomeToastShown(): void {
-  try {
-    sessionStorage.setItem(WELCOME_SESSION_KEY, '1');
-  } catch {
-    // ignore
   }
 }
 

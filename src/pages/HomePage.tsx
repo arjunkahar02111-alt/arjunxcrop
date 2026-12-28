@@ -384,7 +384,7 @@ export function HomePage() {
                 key={card.title}
                 initial={{ opacity: 0, y: 22 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
+                viewport={{ once: true, amount: 'some' }}
                 transition={{ duration: 0.45, delay: i * 0.08 }}
                 className="h-full"
               >
@@ -407,10 +407,10 @@ export function HomePage() {
       {/* 5. CLOSING INVITATION */}
       <section className="relative mx-auto max-w-6xl px-5 pt-4 pb-6 sm:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 22 }}
+          initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.52 }}
+          viewport={{ once: true, amount: 'some' }}
+          transition={{ duration: 0.45 }}
         >
           <SpotlightCard className="relative overflow-hidden border-white/10 bg-gradient-to-b from-[#160407]/85 via-[#0d0204]/90 to-[#080102]/95 px-6 py-14 text-center sm:px-12 sm:py-16">
             <div
