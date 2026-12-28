@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight, X } from 'lucide-react';
-import { PRODUCTS } from '../../data/siteConfig';
 import { useAuth } from '../../context/AuthContext';
 import {
   dismissWelcomeBanner,
@@ -27,11 +26,6 @@ export function WelcomeBackBar() {
   useEffect(() => {
     setVisit(registerSessionVisit());
   }, []);
-
-  const lastProduct = useMemo(() => {
-    if (!visit?.lastProductSlug) return null;
-    return PRODUCTS.find((p) => p.slug === visit.lastProductSlug) ?? null;
-  }, [visit]);
 
   const relativeLast = useMemo(
     () => formatRelativeVisit(visit?.previousVisitAt ?? null),
@@ -118,11 +112,9 @@ export function WelcomeBackBar() {
                   </span>
                 </>
               ) : (
-                <>
-                  <span className="font-medium text-zinc-400">Welcome back</span>
-                  <span className="ml-1.5 font-display blaze-text-gradient font-bold">·</span>
-                  <span className="ml-1.5 font-medium text-zinc-200">Glad you returned</span>
-                </>
+                <span className="font-display blaze-text-gradient font-bold tracking-tight">
+                  Welcome back
+                </span>
               )}
             </span>
 
@@ -138,16 +130,6 @@ export function WelcomeBackBar() {
 
           {/* Crisp right actions */}
           <div className="relative z-10 flex shrink-0 items-center gap-1.5 pl-1">
-            {lastProduct && (
-              <Link
-                to={`/products/${lastProduct.slug}`}
-                title={`Resume ${lastProduct.name}`}
-                className="hidden max-w-[118px] truncate rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-zinc-300 transition hover:border-red-500/40 hover:text-white xl:inline-flex"
-              >
-                {lastProduct.name}
-              </Link>
-            )}
-
             <Link
               to={user ? '/dashboard' : '/signin'}
               className="group/cta inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/12 px-2.5 py-1 font-display text-[11px] font-bold tracking-[0.04em] whitespace-nowrap text-white uppercase transition-all duration-200 hover:border-red-400/75 hover:bg-red-500/24 hover:shadow-[0_0_20px_-8px_rgba(239,68,68,0.85)]"
