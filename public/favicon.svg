@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#090204"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="#ef4444" stroke-opacity="0.5" stroke-width="1.5"/>
+  <defs>
+    <linearGradient id="ax-a" x1="10" y1="14" x2="36" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#e4e4e7"/>
+      <stop offset="100%" stop-color="#a1a1aa"/>
+    </linearGradient>
+    <linearGradient id="ax-x" x1="30" y1="14" x2="54" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fecaca"/>
+      <stop offset="45%" stop-color="#ef4444"/>
+      <stop offset="100%" stop-color="#b91c1c"/>
+    </linearGradient>
+    <filter id="glow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="2.8" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <!-- Crisp geometric AX monogram -->
+  <g filter="url(#glow)">
+    <path d="M12 49L23.5 15H29.5L35 31.5H29.2L26.5 22.8L18.4 49H12Z" fill="url(#ax-a)"/>
+    <path d="M18.2 38H30.8L29.1 43H16.6L18.2 38Z" fill="#ef4444"/>
+    <path d="M33.5 15H40L44.2 25.5L48.4 15H54.5L47.3 31.8L55 49H48.6L44.2 37.8L39.6 49H33.2L41 31.8L33.5 15Z" fill="url(#ax-x)"/>
+  </g>
+</svg>

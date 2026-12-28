@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" fill="none">
+  <defs>
+    <radialGradient id="molten" cx="76%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.62"/>
+      <stop offset="38%" stop-color="#991b1b" stop-opacity="0.4"/>
+      <stop offset="76%" stop-color="#0c0204" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#050102" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="plate" x1="760" y1="100" x2="1180" y2="710" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#27272a"/>
+      <stop offset="0.42" stop-color="#141013"/>
+      <stop offset="1" stop-color="#070506"/>
+    </linearGradient>
+    <linearGradient id="scarlet" x1="760" y1="110" x2="1140" y2="590" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fecaca"/>
+      <stop offset="0.42" stop-color="#ef4444"/>
+      <stop offset="1" stop-color="#7f1d1d"/>
+    </linearGradient>
+    <filter id="fg" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="16" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="bgGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="50"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="720" fill="#050102"/>
+  <rect width="1280" height="720" fill="url(#molten)"/>
+  <circle cx="960" cy="290" r="270" fill="#dc2626" fill-opacity="0.34" filter="url(#bgGlow)"/>
+  <circle cx="710" cy="480" r="190" fill="#f43f5e" fill-opacity="0.2" filter="url(#bgGlow)"/>
+
+  <!-- Sweeping energy arcs -->
+  <g filter="url(#fg)" opacity="0.86">
+    <path d="M470 590C670 430 880 280 1240 165" stroke="#ef4444" stroke-width="5" stroke-linecap="round"/>
+    <path d="M520 635C740 465 940 315 1265 215" stroke="#fecaca" stroke-width="2" stroke-linecap="round" opacity="0.72"/>
+    <path d="M620 110C760 220 960 320 1230 390" stroke="#dc2626" stroke-width="2.5" stroke-opacity="0.65"/>
+  </g>
+
+  <!-- Reticle rings -->
+  <g opacity="0.45">
+    <circle cx="920" cy="300" r="235" stroke="#f87171" stroke-width="1.2" stroke-dasharray="18 12"/>
+    <circle cx="920" cy="300" r="185" stroke="#ef4444" stroke-width="1"/>
+    <line x1="650" y1="300" x2="725" y2="300" stroke="#fca5a5" stroke-width="2"/>
+    <line x1="1115" y1="300" x2="1190" y2="300" stroke="#fca5a5" stroke-width="2"/>
+  </g>
+
+  <!-- Armored marksman silhouette -->
+  <g>
+    <path d="M716 720L764 510C782 438 830 388 906 372L1012 362C1096 382 1146 436 1172 536L1216 720Z" fill="url(#plate)" stroke="url(#scarlet)" stroke-width="2.5"/>
+    <!-- Heavy angular pauldrons -->
+    <path d="M742 500L818 424L890 468L830 562Z" fill="#181214" stroke="#ef4444" stroke-width="2"/>
+    <path d="M1018 468L1094 422L1162 496L1086 566Z" fill="#181214" stroke="#ef4444" stroke-width="2"/>
+    <!-- Glowing shoulder core -->
+    <g filter="url(#fg)">
+      <circle cx="818" cy="492" r="14" fill="#ef4444"/>
+      <circle cx="818" cy="492" r="6" fill="#fff"/>
+      <polygon points="940,468 972,492 940,516 908,492" fill="#ef4444"/>
+    </g>
+    <!-- Angular apex helmet -->
+    <path d="M848 294L878 164L956 122L1036 168L1064 294L1026 368L954 398L882 366Z" fill="#120e10" stroke="url(#scarlet)" stroke-width="2.5"/>
+    <path d="M902 148L956 132L1012 152L992 222L920 222Z" fill="#1c1618" stroke="#f87171" stroke-opacity="0.45"/>
+    <!-- Glowing slit eyes -->
+    <g filter="url(#fg)">
+      <path d="M876 266L942 284L934 300L878 282Z" fill="#ff2e4c"/>
+      <path d="M1036 266L970 284L978 300L1034 282Z" fill="#ff2e4c"/>
+      <path d="M884 271L934 285L930 293L886 279Z" fill="#ffe4e6"/>
+      <path d="M1028 271L978 285L982 293L1026 279Z" fill="#ffe4e6"/>
+    </g>
+  </g>
+
+  <!-- Floating embers -->
+  <g fill="#fca5a5" filter="url(#fg)">
+    <circle cx="628" cy="458" r="3.8"/>
+    <circle cx="712" cy="242" r="3"/>
+    <circle cx="1142" cy="264" r="3.6"/>
+    <circle cx="1092" cy="148" r="2.6"/>
+    <circle cx="578" cy="542" r="2.5"/>
+    <circle cx="808" cy="196" r="2.2"/>
+  </g>
+
+  <linearGradient id="scrimA" x1="0" y1="0" x2="710" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0%" stop-color="#050102" stop-opacity="0.96"/>
+    <stop offset="56%" stop-color="#050102" stop-opacity="0.62"/>
+    <stop offset="100%" stop-color="#050102" stop-opacity="0"/>
+  </linearGradient>
+  <rect width="710" height="720" fill="url(#scrimA)"/>
+</svg>

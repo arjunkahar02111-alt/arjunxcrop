@@ -1,0 +1,1008 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import {
+  CONFIG,
+  hasDiscordOAuth,
+  hasGoogleOAuth,
+  hasRazorpay,
+  hasSmtp,
+} from './config.js';
+import { CATALOG_PRODUCTS, CURRENCY_RATES, resolveCatalogItem } from './catalog.js';
+import { initDb, mutateDb, readDb } from './db.js';
+import {
+  createToken,
+  generateLicenseKey,
+  generateOrderNumber,
+  hashPassword,
+  hashToken,
+  randomId,
+  safeUser,
+  verifyPassword,
+} from './security.js';
+import { sendOrderReceiptEmail, sendPasswordResetEmail } from './email.js';
+import { createRazorpayOrder, verifyRazorpaySignature } from './payments.js';
+
+await initDb();
+
+const app = express();
+app.set('trust proxy', 1);
+
+// Security headers (allowing Google Fonts, WebGL canvas, and Razorpay Checkout)
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+        frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+        connectSrc: ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  })
+);
+
+app.use(
+  cors({
+    origin(origin, cb) {
+      if (!origin) return cb(null, true);
+      if (CONFIG.allowedOrigins.includes(origin) || origin === CONFIG.appBaseUrl) {
+        return cb(null, true);
+      }
+      return cb(null, false);
+    },
+    credentials: true,
+  })
+);
+
+app.use(express.json({ limit: '100kb' }));
+app.use(cookieParser());
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 35,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many authentication attempts. Please try again shortly.' },
+});
+
+const checkoutLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many checkout attempts. Please wait a moment.' },
+});
+
+// Session helpers
+function extractRawToken(req) {
+  const cookieToken = req.cookies?.[CONFIG.sessionCookieName];
+  if (typeof cookieToken === 'string' && cookieToken.length > 0) return cookieToken;
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  return null;
+}
+
+function getAuthenticatedSession(req) {
+  const raw = extractRawToken(req);
+  if (!raw) return null;
+  const tokenHash = hashToken(raw);
+  const db = readDb();
+  const session = db.sessions.find((s) => s.tokenHash === tokenHash);
+  if (!session) return null;
+  const user = db.users.find((u) => u.id === session.userId);
+  if (!user) return null;
+  return { session, user, raw };
+}
+
+function requireAuth(req, res, next) {
+  const auth = getAuthenticatedSession(req);
+  if (!auth) {
+    return res.status(401).json({
+      error: 'Authentication required. Please sign in or create an account to continue.',
+      code: 'AUTH_REQUIRED',
+    });
+  }
+  req.user = auth.user;
+  req.session = auth.session;
+  return next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required.' });
+  }
+  return next();
+}
+
+async function issueSession(req, res, userId, remember = true) {
+  const rawToken = createToken();
+  const ttlDays = remember ? CONFIG.sessionRememberTtlDays : CONFIG.sessionTtlDays;
+  const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
+
+  await mutateDb((db) => {
+    db.sessions.push({
+      id: randomId(),
+      tokenHash: hashToken(rawToken),
+      userId,
+      expiresAt,
+      createdAt: new Date().toISOString(),
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 160),
+    });
+  });
+
+  res.cookie(CONFIG.sessionCookieName, rawToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: CONFIG.cookieSecure,
+    maxAge: ttlDays * 24 * 60 * 60 * 1000,
+    path: '/',
+  });
+
+  return rawToken;
+}
+
+function clearSessionCookie(res) {
+  res.clearCookie(CONFIG.sessionCookieName, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: CONFIG.cookieSecure,
+    path: '/',
+  });
+}
+
+function enrichCart(rawEntries) {
+  const items = [];
+  let subtotalInr = 0;
+  let totalCount = 0;
+  for (const entry of rawEntries || []) {
+    const resolved = resolveCatalogItem(entry.productSlug, entry.planId);
+    if (!resolved) continue;
+    const qty = Math.max(1, Math.min(20, Number.parseInt(entry.quantity, 10) || 1));
+    subtotalInr += resolved.plan.priceInr * qty;
+    totalCount += qty;
+    items.push({
+      productSlug: resolved.product.slug,
+      productName: resolved.product.name,
+      image: resolved.product.image,
+      planId: resolved.plan.id,
+      planLabel: resolved.plan.label,
+      unitPriceInr: resolved.plan.priceInr,
+      quantity: qty,
+    });
+  }
+  return { items, subtotalInr, totalCount };
+}
+
+function createLicensesForItems(items) {
+  const issuedAt = new Date().toISOString();
+  const licenses = [];
+  for (const item of items) {
+    for (let i = 0; i < item.quantity; i += 1) {
+      const expiresAt =
+        item.durationDays === null
+          ? null
+          : new Date(Date.now() + item.durationDays * 24 * 60 * 60 * 1000).toISOString();
+      licenses.push({
+        id: randomId(),
+        key: generateLicenseKey('AX'),
+        productSlug: item.productSlug,
+        productName: item.productName,
+        planId: item.planId,
+        planLabel: item.planLabel,
+        issuedAt,
+        expiresAt,
+        status: 'active',
+      });
+    }
+  }
+  return licenses;
+}
+
+// Validation schemas
+const signupSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+  email: z.string().trim().email('Enter a valid email address').max(140),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  remember: z.boolean().optional().default(true),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(140),
+  password: z.string().min(1, 'Password is required').max(128),
+  remember: z.boolean().optional().default(true),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
+});
+
+const forgotSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(140),
+});
+
+const resetSchema = z.object({
+  token: z.string().trim().min(16).max(200),
+  newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128),
+});
+
+const cartItemSchema = z.object({
+  productSlug: z.string().trim().min(1).max(80),
+  planId: z.string().trim().min(1).max(40),
+  quantity: z.number().int().min(1).max(20).optional().default(1),
+});
+
+const checkoutSchema = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z.literal('cart'),
+    currency: z.string().trim().max(10).optional().default('INR'),
+  }),
+  z.object({
+    mode: z.literal('single'),
+    productSlug: z.string().trim().min(1).max(80),
+    planId: z.string().trim().min(1).max(40),
+    quantity: z.number().int().min(1).max(20).optional().default(1),
+    currency: z.string().trim().max(10).optional().default('INR'),
+  }),
+]);
+
+const verifySchema = z.object({
+  orderId: z.string().trim().min(1).max(120),
+  razorpayOrderId: z.string().trim().min(1).max(120),
+  razorpayPaymentId: z.string().trim().min(1).max(120),
+  razorpaySignature: z.string().trim().min(1).max(256),
+});
+
+// ========================
+// PUBLIC API
+// ========================
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
+});
+
+app.get('/api/config', (_req, res) => {
+  res.json({
+    paymentsMode: hasRazorpay() ? 'razorpay' : 'sandbox',
+    razorpayKeyId: hasRazorpay() ? CONFIG.razorpayKeyId : null,
+    smtpEnabled: hasSmtp(),
+    discordOAuthEnabled: hasDiscordOAuth(),
+    googleOAuthEnabled: hasGoogleOAuth(),
+  });
+});
+
+app.get('/api/catalog', (_req, res) => {
+  res.json({ products: CATALOG_PRODUCTS, currencies: CURRENCY_RATES });
+});
+
+// ========================
+// AUTH API
+// ========================
+app.post('/api/auth/signup', authLimiter, async (req, res) => {
+  const parsed = signupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid signup data.' });
+  }
+
+  const email = parsed.data.email.toLowerCase();
+  const existing = readDb().users.find((u) => u.email === email);
+  if (existing) {
+    return res.status(409).json({ error: 'An account with this email already exists. Try signing in.' });
+  }
+
+  const { salt, passwordHash } = hashPassword(parsed.data.password);
+  const user = {
+    id: randomId(),
+    name: parsed.data.name,
+    email,
+    passwordHash,
+    salt,
+    role: email === CONFIG.adminEmail ? 'admin' : 'user',
+    oauthProvider: null,
+    oauthId: null,
+    createdAt: new Date().toISOString(),
+  };
+
+  await mutateDb((db) => {
+    db.users.push(user);
+    if (!db.carts[user.id]) db.carts[user.id] = [];
+  });
+
+  await issueSession(req, res, user.id, parsed.data.remember);
+  return res.status(201).json({ user: safeUser(user) });
+});
+
+app.post('/api/auth/login', authLimiter, async (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login data.' });
+  }
+
+  const email = parsed.data.email.toLowerCase();
+  const user = readDb().users.find((u) => u.email === email);
+  if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.salt, user.passwordHash)) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+
+  await issueSession(req, res, user.id, parsed.data.remember);
+  return res.json({ user: safeUser(user) });
+});
+
+app.post('/api/auth/logout', async (req, res) => {
+  const auth = getAuthenticatedSession(req);
+  if (auth) {
+    await mutateDb((db) => {
+      db.sessions = db.sessions.filter((s) => s.id !== auth.session.id);
+    });
+  }
+  clearSessionCookie(res);
+  return res.json({ ok: true });
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  const db = readDb();
+  const userOrders = db.orders.filter((o) => o.userId === req.user.id);
+  const activeLicenses = userOrders
+    .filter((o) => o.status === 'paid')
+    .reduce((sum, o) => sum + (o.licenses?.length || 0), 0);
+  const cart = enrichCart(db.carts[req.user.id] || []);
+
+  return res.json({
+    user: safeUser(req.user),
+    stats: {
+      ordersCount: userOrders.length,
+      paidOrdersCount: userOrders.filter((o) => o.status === 'paid').length,
+      activeLicenses,
+      cartCount: cart.totalCount,
+    },
+  });
+});
+
+app.post('/api/auth/change-password', authLimiter, requireAuth, async (req, res) => {
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid password payload.' });
+  }
+
+  if (req.user.passwordHash && !verifyPassword(parsed.data.currentPassword, req.user.salt, req.user.passwordHash)) {
+    return res.status(401).json({ error: 'Current password is incorrect.' });
+  }
+
+  const { salt, passwordHash } = hashPassword(parsed.data.newPassword);
+  await mutateDb((db) => {
+    const target = db.users.find((u) => u.id === req.user.id);
+    if (target) {
+      target.salt = salt;
+      target.passwordHash = passwordHash;
+    }
+    // Revoke other active sessions while keeping current session alive
+    db.sessions = db.sessions.filter((s) => s.userId !== req.user.id || s.id === req.session.id);
+  });
+
+  return res.json({ ok: true, message: 'Password updated successfully.' });
+});
+
+app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
+  const parsed = forgotSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid email address.' });
+  }
+
+  const email = parsed.data.email.toLowerCase();
+  const user = readDb().users.find((u) => u.email === email);
+
+  // Always respond neutrally to avoid leaking account existence
+  let devResetUrl = null;
+  if (user) {
+    const rawToken = createToken();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    await mutateDb((db) => {
+      db.passwordResets.push({
+        id: randomId(),
+        tokenHash: hashToken(rawToken),
+        userId: user.id,
+        expiresAt,
+        usedAt: null,
+        createdAt: new Date().toISOString(),
+      });
+    });
+
+    const resetUrl = `${CONFIG.appBaseUrl}/signin?reset=${rawToken}`;
+    const result = await sendPasswordResetEmail({ to: user.email, name: user.name, resetUrl });
+    if (!result.sent && !CONFIG.isProd) {
+      devResetUrl = `/signin?reset=${rawToken}`;
+    }
+  }
+
+  return res.json({
+    ok: true,
+    message: 'If an account matches that email, a reset link has been issued.',
+    ...(devResetUrl ? { devResetUrl } : {}),
+  });
+});
+
+app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
+  const parsed = resetSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reset request.' });
+  }
+
+  const tokenHash = hashToken(parsed.data.token);
+  const db = readDb();
+  const record = db.passwordResets.find((r) => r.tokenHash === tokenHash && !r.usedAt);
+  if (!record || new Date(record.expiresAt).getTime() <= Date.now()) {
+    return res.status(400).json({ error: 'Reset link is invalid or expired.' });
+  }
+
+  const { salt, passwordHash } = hashPassword(parsed.data.newPassword);
+  await mutateDb((s) => {
+    const target = s.users.find((u) => u.id === record.userId);
+    if (target) {
+      target.salt = salt;
+      target.passwordHash = passwordHash;
+    }
+    const r = s.passwordResets.find((item) => item.id === record.id);
+    if (r) r.usedAt = new Date().toISOString();
+    s.sessions = s.sessions.filter((sess) => sess.userId !== record.userId);
+  });
+
+  return res.json({ ok: true, message: 'Password reset complete. You can now sign in.' });
+});
+
+// ========================
+// OPTIONAL OAUTH (DISCORD & GOOGLE)
+// ========================
+function setOauthStateCookie(res, state) {
+  res.cookie(CONFIG.oauthStateCookieName, state, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: CONFIG.cookieSecure,
+    maxAge: 10 * 60 * 1000,
+    path: '/',
+  });
+}
+
+async function upsertOauthUser({ provider, providerId, email, name }) {
+  const normalizedEmail = email.toLowerCase();
+  return mutateDb((db) => {
+    let user = db.users.find(
+      (u) => (u.oauthProvider === provider && u.oauthId === providerId) || u.email === normalizedEmail
+    );
+    if (!user) {
+      user = {
+        id: randomId(),
+        name: name || normalizedEmail.split('@')[0],
+        email: normalizedEmail,
+        passwordHash: null,
+        salt: null,
+        role: normalizedEmail === CONFIG.adminEmail ? 'admin' : 'user',
+        oauthProvider: provider,
+        oauthId: providerId,
+        createdAt: new Date().toISOString(),
+      };
+      db.users.push(user);
+      if (!db.carts[user.id]) db.carts[user.id] = [];
+    } else if (!user.oauthProvider) {
+      user.oauthProvider = provider;
+      user.oauthId = providerId;
+    }
+    return user;
+  });
+}
+
+app.get('/api/auth/discord', (_req, res) => {
+  if (!hasDiscordOAuth()) {
+    return res.redirect('/signin?error=discord_not_configured');
+  }
+  const state = createToken().slice(0, 32);
+  setOauthStateCookie(res, state);
+  const redirectUri = `${CONFIG.appBaseUrl}/api/auth/discord/callback`;
+  const url = new URL('https://discord.com/api/oauth2/authorize');
+  url.searchParams.set('client_id', CONFIG.oauth.discordClientId);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', 'identify email');
+  url.searchParams.set('state', state);
+  return res.redirect(url.toString());
+});
+
+app.get('/api/auth/discord/callback', async (req, res) => {
+  try {
+    const { code, state } = req.query;
+    const savedState = req.cookies?.[CONFIG.oauthStateCookieName];
+    if (!hasDiscordOAuth() || !code || !state || state !== savedState) {
+      return res.redirect('/signin?error=oauth_state_invalid');
+    }
+    res.clearCookie(CONFIG.oauthStateCookieName, { path: '/' });
+    const redirectUri = `${CONFIG.appBaseUrl}/api/auth/discord/callback`;
+
+    const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: CONFIG.oauth.discordClientId,
+        client_secret: CONFIG.oauth.discordClientSecret,
+        grant_type: 'authorization_code',
+        code: String(code),
+        redirect_uri: redirectUri,
+      }),
+    });
+    if (!tokenRes.ok) return res.redirect('/signin?error=discord_token_failed');
+    const tokenData = await tokenRes.json();
+
+    const userRes = await fetch('https://discord.com/api/users/@me', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    if (!userRes.ok) return res.redirect('/signin?error=discord_profile_failed');
+    const profile = await userRes.json();
+    if (!profile.email) return res.redirect('/signin?error=discord_email_missing');
+
+    const user = await upsertOauthUser({
+      provider: 'discord',
+      providerId: String(profile.id),
+      email: profile.email,
+      name: profile.global_name || profile.username,
+    });
+    await issueSession(req, res, user.id, true);
+    return res.redirect('/dashboard');
+  } catch (err) {
+    console.error('[oauth:discord]', err);
+    return res.redirect('/signin?error=oauth_failed');
+  }
+});
+
+app.get('/api/auth/google', (_req, res) => {
+  if (!hasGoogleOAuth()) {
+    return res.redirect('/signin?error=google_not_configured');
+  }
+  const state = createToken().slice(0, 32);
+  setOauthStateCookie(res, state);
+  const redirectUri = `${CONFIG.appBaseUrl}/api/auth/google/callback`;
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.searchParams.set('client_id', CONFIG.oauth.googleClientId);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', 'openid email profile');
+  url.searchParams.set('state', state);
+  return res.redirect(url.toString());
+});
+
+app.get('/api/auth/google/callback', async (req, res) => {
+  try {
+    const { code, state } = req.query;
+    const savedState = req.cookies?.[CONFIG.oauthStateCookieName];
+    if (!hasGoogleOAuth() || !code || !state || state !== savedState) {
+      return res.redirect('/signin?error=oauth_state_invalid');
+    }
+    res.clearCookie(CONFIG.oauthStateCookieName, { path: '/' });
+    const redirectUri = `${CONFIG.appBaseUrl}/api/auth/google/callback`;
+
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: CONFIG.oauth.googleClientId,
+        client_secret: CONFIG.oauth.googleClientSecret,
+        code: String(code),
+        grant_type: 'authorization_code',
+        redirect_uri: redirectUri,
+      }),
+    });
+    if (!tokenRes.ok) return res.redirect('/signin?error=google_token_failed');
+    const tokenData = await tokenRes.json();
+
+    const userRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    if (!userRes.ok) return res.redirect('/signin?error=google_profile_failed');
+    const profile = await userRes.json();
+    if (!profile.email) return res.redirect('/signin?error=google_email_missing');
+
+    const user = await upsertOauthUser({
+      provider: 'google',
+      providerId: String(profile.sub),
+      email: profile.email,
+      name: profile.name || profile.given_name,
+    });
+    await issueSession(req, res, user.id, true);
+    return res.redirect('/dashboard');
+  } catch (err) {
+    console.error('[oauth:google]', err);
+    return res.redirect('/signin?error=oauth_failed');
+  }
+});
+
+// ========================
+// CART API (AUTH REQUIRED)
+// ========================
+app.get('/api/cart', requireAuth, (req, res) => {
+  const db = readDb();
+  return res.json(enrichCart(db.carts[req.user.id] || []));
+});
+
+app.post('/api/cart/items', requireAuth, async (req, res) => {
+  const parsed = cartItemSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid cart item.' });
+  }
+  const resolved = resolveCatalogItem(parsed.data.productSlug, parsed.data.planId);
+  if (!resolved) {
+    return res.status(404).json({ error: 'Selected product or plan does not exist.' });
+  }
+
+  const cart = await mutateDb((db) => {
+    const list = db.carts[req.user.id] || [];
+    const idx = list.findIndex(
+      (i) => i.productSlug === parsed.data.productSlug && i.planId === parsed.data.planId
+    );
+    if (idx >= 0) {
+      list[idx].quantity = Math.min(20, list[idx].quantity + parsed.data.quantity);
+    } else {
+      list.push({
+        productSlug: parsed.data.productSlug,
+        planId: parsed.data.planId,
+        quantity: parsed.data.quantity,
+      });
+    }
+    db.carts[req.user.id] = list;
+    return enrichCart(list);
+  });
+
+  return res.json(cart);
+});
+
+app.post('/api/cart/merge', requireAuth, async (req, res) => {
+  const itemsSchema = z.object({
+    items: z.array(cartItemSchema).max(30),
+  });
+  const parsed = itemsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid cart merge payload.' });
+  }
+
+  const cart = await mutateDb((db) => {
+    const list = db.carts[req.user.id] || [];
+    for (const incoming of parsed.data.items) {
+      if (!resolveCatalogItem(incoming.productSlug, incoming.planId)) continue;
+      const idx = list.findIndex(
+        (i) => i.productSlug === incoming.productSlug && i.planId === incoming.planId
+      );
+      if (idx >= 0) {
+        list[idx].quantity = Math.min(20, Math.max(list[idx].quantity, incoming.quantity));
+      } else {
+        list.push({
+          productSlug: incoming.productSlug,
+          planId: incoming.planId,
+          quantity: incoming.quantity,
+        });
+      }
+    }
+    db.carts[req.user.id] = list;
+    return enrichCart(list);
+  });
+
+  return res.json(cart);
+});
+
+app.delete('/api/cart/items', requireAuth, async (req, res) => {
+  const productSlug = String(req.body?.productSlug || req.query?.productSlug || '').trim();
+  const planId = String(req.body?.planId || req.query?.planId || '').trim();
+  if (!productSlug || !planId) {
+    return res.status(400).json({ error: 'productSlug and planId are required.' });
+  }
+
+  const cart = await mutateDb((db) => {
+    const list = (db.carts[req.user.id] || []).filter(
+      (i) => !(i.productSlug === productSlug && i.planId === planId)
+    );
+    db.carts[req.user.id] = list;
+    return enrichCart(list);
+  });
+
+  return res.json(cart);
+});
+
+app.delete('/api/cart', requireAuth, async (req, res) => {
+  await mutateDb((db) => {
+    db.carts[req.user.id] = [];
+  });
+  return res.json({ items: [], subtotalInr: 0, totalCount: 0 });
+});
+
+// ========================
+// ORDERS & LICENSES API (STRICTLY AUTHENTICATED!)
+// ========================
+app.get('/api/orders', requireAuth, (req, res) => {
+  const db = readDb();
+  const orders = db.orders
+    .filter((o) => o.userId === req.user.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  return res.json({ orders });
+});
+
+app.get('/api/orders/:id', requireAuth, (req, res) => {
+  const order = readDb().orders.find((o) => o.id === req.params.id);
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  if (order.userId !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  return res.json({ order });
+});
+
+app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) => {
+  const parsed = checkoutSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid checkout payload.' });
+  }
+
+  const db = readDb();
+  let lineInputs = [];
+  if (parsed.data.mode === 'cart') {
+    lineInputs = db.carts[req.user.id] || [];
+    if (lineInputs.length === 0) {
+      return res.status(400).json({ error: 'Your cart is empty.' });
+    }
+  } else {
+    lineInputs = [
+      {
+        productSlug: parsed.data.productSlug,
+        planId: parsed.data.planId,
+        quantity: parsed.data.quantity,
+      },
+    ];
+  }
+
+  // Strictly resolve authoritative items & prices on server
+  const orderItems = [];
+  let totalInr = 0;
+  for (const input of lineInputs) {
+    const resolved = resolveCatalogItem(input.productSlug, input.planId);
+    if (!resolved) {
+      return res.status(400).json({ error: `Invalid product/plan: ${input.productSlug}` });
+    }
+    const qty = Math.max(1, Math.min(20, Number.parseInt(input.quantity, 10) || 1));
+    totalInr += resolved.plan.priceInr * qty;
+    orderItems.push({
+      productSlug: resolved.product.slug,
+      productName: resolved.product.name,
+      image: resolved.product.image,
+      planId: resolved.plan.id,
+      planLabel: resolved.plan.label,
+      durationDays: resolved.plan.durationDays,
+      unitPriceInr: resolved.plan.priceInr,
+      quantity: qty,
+    });
+  }
+
+  const orderId = randomId();
+  const orderNumber = generateOrderNumber();
+  const nowIso = new Date().toISOString();
+
+  // If Razorpay is configured, create a real Razorpay order and await verification
+  if (hasRazorpay()) {
+    try {
+      const rpOrder = await createRazorpayOrder({
+        amountInr: totalInr,
+        receipt: orderNumber,
+        notes: {
+          orderId,
+          userId: req.user.id,
+          email: req.user.email,
+        },
+      });
+
+      const pendingOrder = {
+        id: orderId,
+        orderNumber,
+        userId: req.user.id,
+        userEmail: req.user.email,
+        currency: parsed.data.currency,
+        subtotalInr: totalInr,
+        totalInr,
+        status: 'pending',
+        sourceMode: parsed.data.mode,
+        paymentProvider: 'razorpay',
+        razorpayOrderId: rpOrder.id,
+        razorpayPaymentId: null,
+        items: orderItems,
+        licenses: [],
+        createdAt: nowIso,
+        paidAt: null,
+      };
+
+      await mutateDb((s) => {
+        s.orders.push(pendingOrder);
+      });
+
+      return res.status(201).json({
+        mode: 'razorpay',
+        order: pendingOrder,
+        razorpay: {
+          keyId: CONFIG.razorpayKeyId,
+          orderId: rpOrder.id,
+          amount: rpOrder.amount,
+          currency: rpOrder.currency,
+          name: 'ArjunXCorporation',
+          description: `Order ${orderNumber}`,
+          prefill: {
+            name: req.user.name,
+            email: req.user.email,
+          },
+        },
+      });
+    } catch (err) {
+      console.error('[payments:razorpay]', err);
+      return res.status(502).json({ error: 'Unable to initialize payment gateway right now.' });
+    }
+  }
+
+  // Sandbox mode: complete the real server-side order transaction & issue unique license keys
+  const licenses = createLicensesForItems(orderItems);
+  const completedOrder = {
+    id: orderId,
+    orderNumber,
+    userId: req.user.id,
+    userEmail: req.user.email,
+    currency: parsed.data.currency,
+    subtotalInr: totalInr,
+    totalInr,
+    status: 'paid',
+    sourceMode: parsed.data.mode,
+    paymentProvider: 'sandbox',
+    razorpayOrderId: null,
+    razorpayPaymentId: null,
+    items: orderItems,
+    licenses,
+    createdAt: nowIso,
+    paidAt: nowIso,
+  };
+
+  await mutateDb((s) => {
+    s.orders.push(completedOrder);
+    if (parsed.data.mode === 'cart') {
+      s.carts[req.user.id] = [];
+    }
+  });
+
+  await sendOrderReceiptEmail({ to: req.user.email, name: req.user.name, order: completedOrder }).catch(
+    (err) => console.error('[mail:receipt]', err.message)
+  );
+
+  return res.status(201).json({
+    mode: 'sandbox',
+    order: completedOrder,
+  });
+});
+
+app.post('/api/orders/verify', checkoutLimiter, requireAuth, async (req, res) => {
+  const parsed = verifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid payment verification payload.' });
+  }
+
+  const db = readDb();
+  const existing = db.orders.find((o) => o.id === parsed.data.orderId);
+  if (!existing) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  if (existing.userId !== req.user.id) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  if (existing.status === 'paid') {
+    return res.json({ ok: true, order: existing });
+  }
+  if (existing.razorpayOrderId !== parsed.data.razorpayOrderId) {
+    return res.status(400).json({ error: 'Order ID mismatch.' });
+  }
+
+  const valid = verifyRazorpaySignature({
+    razorpayOrderId: parsed.data.razorpayOrderId,
+    razorpayPaymentId: parsed.data.razorpayPaymentId,
+    razorpaySignature: parsed.data.razorpaySignature,
+  });
+  if (!valid) {
+    return res.status(400).json({ error: 'Payment signature verification failed.' });
+  }
+
+  const updated = await mutateDb((s) => {
+    const target = s.orders.find((o) => o.id === existing.id);
+    target.status = 'paid';
+    target.razorpayPaymentId = parsed.data.razorpayPaymentId;
+    target.paidAt = new Date().toISOString();
+    target.licenses = createLicensesForItems(target.items);
+    if (target.sourceMode === 'cart') {
+      s.carts[req.user.id] = [];
+    }
+    return target;
+  });
+
+  await sendOrderReceiptEmail({ to: req.user.email, name: req.user.name, order: updated }).catch(
+    (err) => console.error('[mail:receipt]', err.message)
+  );
+
+  return res.json({ ok: true, order: updated });
+});
+
+// ========================
+// ADMIN OVERVIEW API
+// ========================
+app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
+  const db = readDb();
+  const paidOrders = db.orders.filter((o) => o.status === 'paid');
+  const revenueInr = paidOrders.reduce((sum, o) => sum + o.totalInr, 0);
+  const recentOrders = [...db.orders]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 20)
+    .map((o) => ({
+      id: o.id,
+      orderNumber: o.orderNumber,
+      userEmail: o.userEmail,
+      totalInr: o.totalInr,
+      status: o.status,
+      paymentProvider: o.paymentProvider,
+      itemCount: o.items.reduce((sum, i) => sum + i.quantity, 0),
+      createdAt: o.createdAt,
+    }));
+
+  return res.json({
+    usersCount: db.users.length,
+    totalOrders: db.orders.length,
+    paidOrders: paidOrders.length,
+    revenueInr,
+    recentOrders,
+  });
+});
+
+// 404 for unknown API paths
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+// Serve built Vite SPA in production
+if (fs.existsSync(CONFIG.distDir)) {
+  app.use(
+    '/assets',
+    express.static(path.join(CONFIG.distDir, 'assets'), {
+      immutable: true,
+      maxAge: '1y',
+    })
+  );
+  app.use(express.static(CONFIG.distDir));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(CONFIG.distDir, 'index.html'));
+  });
+} else {
+  app.get('/', (_req, res) => {
+    res.json({
+      service: 'ArjunXCorporation API',
+      status: 'running',
+      note: 'Run `npm run build` to serve the frontend from this server.',
+    });
+  });
+}
+
+// Global error guard
+app.use((err, _req, res, _next) => {
+  console.error('[server:error]', err);
+  res.status(500).json({ error: 'Internal server error.' });
+});
+
+app.listen(CONFIG.port, () => {
+  console.log(
+    `[ArjunXCorporation] API server listening on http://localhost:${CONFIG.port} ` +
+      `(payments: ${hasRazorpay() ? 'razorpay' : 'sandbox'}, smtp: ${hasSmtp() ? 'enabled' : 'dev-console'})`
+  );
+});

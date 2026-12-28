@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" fill="none">
+  <defs>
+    <radialGradient id="cy" cx="72%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.42"/>
+      <stop offset="36%" stop-color="#dc2626" stop-opacity="0.28"/>
+      <stop offset="76%" stop-color="#05060b" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#020306" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="hood" x1="760" y1="120" x2="1140" y2="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="0.4" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="dualRim" x1="780" y1="100" x2="1120" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="0.52" stop-color="#ef4444"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0.35"/>
+    </linearGradient>
+    <filter id="g" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="sg" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="46"/>
+    </filter>
+    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M44 0H0V44" stroke="#22d3ee" stroke-opacity="0.12" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="720" fill="#020408"/>
+  <rect width="1280" height="720" fill="url(#cy)"/>
+  <rect width="1280" height="720" fill="url(#grid)" opacity="0.72"/>
+  <circle cx="940" cy="270" r="240" fill="#06b6d4" fill-opacity="0.22" filter="url(#sg)"/>
+  <circle cx="770" cy="430" r="190" fill="#ef4444" fill-opacity="0.24" filter="url(#sg)"/>
+
+  <!-- Hex security nodes -->
+  <g stroke="#22d3ee" stroke-opacity="0.4" stroke-width="1.6" fill="#06b6d4" fill-opacity="0.06">
+    <polygon points="645,150 695,120 745,150 745,208 695,238 645,208"/>
+    <polygon points="560,265 612,235 664,265 664,325 612,355 560,325"/>
+    <polygon points="650,360 700,332 750,360 750,418 700,446 650,418" stroke="#ef4444" fill="#ef4444" fill-opacity="0.08"/>
+    <polygon points="1080,155 1130,126 1180,155 1180,213 1130,242 1080,213"/>
+    <line x1="695" y1="238" x2="664" y2="265" stroke-opacity="0.35"/>
+    <line x1="664" y1="325" x2="650" y2="360" stroke="#ef4444" stroke-opacity="0.45"/>
+    <line x1="750" y1="389" x2="825" y2="389" stroke="#ef4444" stroke-dasharray="6 6"/>
+  </g>
+
+  <!-- Crimson laser scanlines -->
+  <g stroke="#ef4444" stroke-opacity="0.42" stroke-width="1.8" filter="url(#g)">
+    <line x1="480" y1="292" x2="1220" y2="292"/>
+    <line x1="560" y1="452" x2="1180" y2="452" stroke="#22d3ee" stroke-opacity="0.35"/>
+  </g>
+
+  <!-- Hooded hacker operative -->
+  <g>
+    <path d="M724 720L768 492C788 416 832 372 910 356L1010 348C1084 374 1132 426 1160 518L1204 720Z" fill="url(#hood)" stroke="url(#dualRim)" stroke-width="2.5"/>
+    <!-- Hood outer silhouette -->
+    <path d="M812 318C810 198 866 114 958 114C1048 114 1106 196 1110 322L1086 382L962 418L828 378Z" fill="#0b1120" stroke="url(#dualRim)" stroke-width="2.5"/>
+    <!-- Shadowed interior cavity -->
+    <path d="M858 312C858 228 898 168 958 168C1018 168 1054 226 1054 312L1012 368L902 368Z" fill="#020308"/>
+    <!-- Glowing digital visor bar -->
+    <g filter="url(#g)">
+      <rect x="888" y="256" width="138" height="16" rx="4" fill="#22d3ee"/>
+      <rect x="904" y="261" width="54" height="6" rx="2" fill="#ffffff"/>
+      <rect x="974" y="261" width="38" height="6" rx="2" fill="#ef4444"/>
+    </g>
+    <!-- Tech collar strap -->
+    <path d="M860 398L958 438L1060 394" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="2.5"/>
+    <path d="M888 520L958 556L1032 520" stroke="#ef4444" stroke-opacity="0.45" stroke-width="2"/>
+  </g>
+
+  <linearGradient id="scrimL" x1="0" y1="0" x2="720" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0%" stop-color="#020306" stop-opacity="0.96"/>
+    <stop offset="60%" stop-color="#020306" stop-opacity="0.58"/>
+    <stop offset="100%" stop-color="#020306" stop-opacity="0"/>
+  </linearGradient>
+  <rect width="720" height="720" fill="url(#scrimL)"/>
+</svg>

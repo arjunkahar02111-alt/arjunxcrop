@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" fill="none">
+  <defs>
+    <radialGradient id="fog" cx="72%" cy="44%" r="58%">
+      <stop offset="0%" stop-color="#f97316" stop-opacity="0.48"/>
+      <stop offset="35%" stop-color="#dc2626" stop-opacity="0.32"/>
+      <stop offset="72%" stop-color="#140406" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#050103" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="armor" x1="680" y1="90" x2="1140" y2="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3f3f46"/>
+      <stop offset="0.38" stop-color="#18181b"/>
+      <stop offset="1" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="780" y1="80" x2="1080" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fdba74"/>
+      <stop offset="0.45" stop-color="#ef4444"/>
+      <stop offset="1%" stop-color="#7f1d1d" stop-opacity="0.2"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="560" y1="120" x2="900" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fb923c" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#dc2626" stop-opacity="0.04"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="16" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="40"/>
+    </filter>
+    <pattern id="hex" width="48" height="42" patternUnits="userSpaceOnUse">
+      <path d="M24 0L48 12V30L24 42L0 30V12Z" stroke="#fb923c" stroke-opacity="0.16" stroke-width="1" fill="none"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="720" fill="#060204"/>
+  <rect width="1280" height="720" fill="url(#fog)"/>
+  <circle cx="910" cy="270" r="240" fill="#ea580c" fill-opacity="0.22" filter="url(#softGlow)"/>
+  <circle cx="760" cy="440" r="190" fill="#dc2626" fill-opacity="0.2" filter="url(#softGlow)"/>
+
+  <!-- Tactical HUD shield dome & rings -->
+  <g opacity="0.88">
+    <path d="M520 120L820 40L1160 150V560L820 670L520 550Z" fill="url(#hex)" opacity="0.7"/>
+    <circle cx="885" cy="310" r="265" stroke="#f97316" stroke-opacity="0.2" stroke-width="1.5" stroke-dasharray="14 10"/>
+    <circle cx="885" cy="310" r="218" stroke="#ef4444" stroke-opacity="0.32" stroke-width="1.2"/>
+    <path d="M590 220A310 310 0 0 1 885 50" stroke="#fb923c" stroke-opacity="0.55" stroke-width="3"/>
+    <path d="M1140 430A290 290 0 0 1 885 585" stroke="#ef4444" stroke-opacity="0.4" stroke-width="2"/>
+  </g>
+
+  <!-- Holographic curved tactical shield -->
+  <path d="M620 205C680 180 745 170 795 190V430C795 510 730 570 670 605C610 570 555 510 555 430V235Z" fill="url(#shield)" stroke="#fb923c" stroke-opacity="0.48" stroke-width="2"/>
+  <path d="M585 255L770 255M585 330L770 330M585 405L755 405" stroke="#fdba74" stroke-opacity="0.18" stroke-width="1.5"/>
+
+  <!-- Futuristic recon operative silhouette -->
+  <g>
+    <!-- Shoulders & armor plates -->
+    <path d="M720 720L760 510C775 435 815 390 885 372L970 356C1065 375 1125 435 1152 535L1192 720Z" fill="url(#armor)" stroke="url(#rim)" stroke-width="2.5"/>
+    <path d="M790 468L890 500L1005 492L1085 445" stroke="#ef4444" stroke-opacity="0.5" stroke-width="2"/>
+    <path d="M845 500L825 690M1000 492L1028 690" stroke="#ffffff" stroke-opacity="0.1" stroke-width="2"/>
+    <!-- Helmet -->
+    <path d="M830 278C832 195 882 138 948 138C1018 138 1068 192 1072 280L1052 346L958 386L854 342Z" fill="#141418" stroke="url(#rim)" stroke-width="2.5"/>
+    <path d="M880 156L950 144L1012 162" stroke="#fdba74" stroke-opacity="0.7" stroke-width="2"/>
+    <!-- Glowing amber-crimson visor optics -->
+    <g filter="url(#glow)">
+      <path d="M846 254L942 268L1028 242L1014 276L938 296L852 280Z" fill="#ef4444"/>
+      <path d="M858 260L940 272L1016 250L1008 264L938 282L862 270Z" fill="#fef08a"/>
+    </g>
+    <!-- Collar & tech accents -->
+    <path d="M838 358L954 410L1068 352" stroke="#fb923c" stroke-opacity="0.6" stroke-width="3"/>
+    <circle cx="1054" cy="282" r="14" fill="#18181b" stroke="#f97316" stroke-width="2.5"/>
+    <circle cx="1054" cy="282" r="5" fill="#fdba74"/>
+  </g>
+
+  <!-- Floating sparks & dark left scrim -->
+  <g fill="#fdba74" filter="url(#glow)">
+    <circle cx="645" cy="180" r="3.2" opacity="0.9"/>
+    <circle cx="712" cy="488" r="2.6" opacity="0.8"/>
+    <circle cx="1104" cy="212" r="3.4" opacity="0.85"/>
+    <circle cx="1158" cy="368" r="2.4" opacity="0.75"/>
+    <circle cx="540" cy="410" r="2.2" opacity="0.65"/>
+  </g>
+  <linearGradient id="scrimLeft" x1="0" y1="0" x2="720" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0%" stop-color="#050103" stop-opacity="0.96"/>
+    <stop offset="58%" stop-color="#050103" stop-opacity="0.64"/>
+    <stop offset="100%" stop-color="#050103" stop-opacity="0"/>
+  </linearGradient>
+  <rect width="720" height="720" fill="url(#scrimLeft)"/>
+</svg>
