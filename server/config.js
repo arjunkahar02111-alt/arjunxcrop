@@ -15,18 +15,31 @@ function parseBool(value, fallback = false) {
 }
 
 const isProd = process.env.NODE_ENV === 'production';
+const isVercel = Boolean(process.env.VERCEL);
 
 export const CONFIG = {
   isProd,
+  isVercel,
   port: Number.parseInt(process.env.PORT || '4000', 10) || 4000,
   rootDir: ROOT_DIR,
   distDir: path.join(ROOT_DIR, 'dist'),
-  dataDir: path.resolve(ROOT_DIR, process.env.DATA_DIR || './data'),
+  dataDir: process.env.DATA_DIR
+    ? path.resolve(ROOT_DIR, process.env.DATA_DIR)
+    : isVercel
+      ? '/tmp/arjunx-data'
+      : path.resolve(ROOT_DIR, './data'),
   allowedOrigins: (process.env.CLIENT_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  appBaseUrl: (process.env.APP_BASE_URL || `http://localhost:${process.env.PORT || '4000'}`).replace(/\/+$/, ''),
+  appBaseUrl: (
+    process.env.APP_BASE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL}`
+        : `http://localhost:${process.env.PORT || '4000'}`)
+  ).replace(/\/+$/, ''),
   sessionCookieName: 'ax_session',
   oauthStateCookieName: 'ax_oauth_state',
   sessionTtlDays: Math.max(1, Number.parseInt(process.env.SESSION_TTL_DAYS || '7', 10) || 7),
@@ -36,7 +49,7 @@ export const CONFIG = {
       ? true
       : process.env.COOKIE_SECURE === 'false'
         ? false
-        : isProd,
+        : isProd || isVercel,
   adminEmail: (process.env.ADMIN_EMAIL || 'kahararjun537@gmail.com').trim().toLowerCase(),
   razorpayKeyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
   razorpayKeySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),

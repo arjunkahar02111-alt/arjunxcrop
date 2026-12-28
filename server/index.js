@@ -1000,9 +1000,13 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Internal server error.' });
 });
 
-app.listen(CONFIG.port, () => {
-  console.log(
-    `[ArjunXCorporation] API server listening on http://localhost:${CONFIG.port} ` +
-      `(payments: ${hasRazorpay() ? 'razorpay' : 'sandbox'}, smtp: ${hasSmtp() ? 'enabled' : 'dev-console'})`
-  );
-});
+if (!CONFIG.isVercel) {
+  app.listen(CONFIG.port, () => {
+    console.log(
+      `[ArjunXCorporation] API server listening on http://localhost:${CONFIG.port} ` +
+        `(payments: ${hasRazorpay() ? 'razorpay' : 'sandbox'}, smtp: ${hasSmtp() ? 'enabled' : 'dev-console'})`
+    );
+  });
+}
+
+export default app;
