@@ -5,12 +5,13 @@ import { CONFIG } from './config.js';
 const DB_FILE = path.join(CONFIG.dataDir, 'arjunx-db.json');
 
 const EMPTY_STATE = {
-  version: 1,
+  version: 2,
   users: [],
   sessions: [],
   carts: {},
   orders: [],
   passwordResets: [],
+  auditLogs: [],
 };
 
 let state = null;
@@ -26,12 +27,13 @@ export async function initDb() {
     const raw = await fs.readFile(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     state = {
-      version: 1,
+      version: 2,
       users: Array.isArray(parsed.users) ? parsed.users : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       carts: parsed.carts && typeof parsed.carts === 'object' ? parsed.carts : {},
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       passwordResets: Array.isArray(parsed.passwordResets) ? parsed.passwordResets : [],
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
     };
   } catch (err) {
     if (err && err.code !== 'ENOENT') {
@@ -58,6 +60,9 @@ function pruneExpired() {
   s.passwordResets = s.passwordResets.filter(
     (rec) => !rec.usedAt && new Date(rec.expiresAt).getTime() > now
   );
+  if (s.auditLogs.length > 500) {
+    s.auditLogs = s.auditLogs.slice(-500);
+  }
 }
 
 async function persist() {

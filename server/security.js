@@ -63,9 +63,25 @@ export function safeUser(user) {
     name: user.name,
     email: user.email,
     role: user.role,
+    status: user.status || 'active',
     oauthProvider: user.oauthProvider || null,
     createdAt: user.createdAt,
   };
+}
+
+/** Escapes CSV cell values and neutralizes spreadsheet formula injection. */
+export function csvCell(value) {
+  let str = value == null ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+export function toCsv(headers, rows) {
+  const headerLine = headers.map((h) => csvCell(h)).join(',');
+  const lines = rows.map((row) => row.map((cell) => csvCell(cell)).join(','));
+  return [headerLine, ...lines].join('\r\n');
 }
 
 // Per-email brute-force login cooldown (mitigates rotating-IP credential stuffing)

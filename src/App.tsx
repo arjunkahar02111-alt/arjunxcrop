@@ -13,6 +13,7 @@ import { FaqPage } from './pages/FaqPage';
 import { ContactPage } from './pages/ContactPage';
 import { SignInPage } from './pages/SignInPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { AdminPage } from './pages/AdminPage';
 import { OsintPage } from './pages/OsintPage';
 import { LegalDocumentPage } from './pages/LegalDocumentPage';
 
@@ -34,6 +35,7 @@ export function App() {
                   <Route path="/contact" element={<ContactPage />} />
                   <Route path="/signin" element={<SignInPage />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/admin" element={<AdminPage />} />
                   <Route path="/osint" element={<OsintPage />} />
                   <Route path="/osint-terms" element={<LegalDocumentPage docKey="osint-terms" />} />
                   <Route path="/osint-docs" element={<LegalDocumentPage docKey="osint-docs" />} />

@@ -34,6 +34,7 @@ import {
   recordFailedLogin,
   safeCompare,
   safeUser,
+  toCsv,
   verifyPassword,
 } from './security.js';
 import { sendOrderReceiptEmail, sendPasswordResetEmail } from './email.js';
@@ -170,8 +171,24 @@ function getAuthenticatedSession(req) {
   const session = db.sessions.find((s) => s.tokenHash === tokenHash);
   if (!session) return null;
   const user = db.users.find((u) => u.id === session.userId);
-  if (!user) return null;
+  if (!user || user.status === 'suspended') return null;
   return { session, user, raw };
+}
+
+function appendAudit(db, { actorEmail, action, targetType, targetId, summary }) {
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+  db.auditLogs.push({
+    id: randomId(),
+    actorEmail: actorEmail || 'system',
+    action,
+    targetType,
+    targetId: String(targetId || ''),
+    summary: String(summary || '').slice(0, 240),
+    createdAt: new Date().toISOString(),
+  });
+  if (db.auditLogs.length > 500) {
+    db.auditLogs = db.auditLogs.slice(-500);
+  }
 }
 
 function requireAuth(req, res, next) {
@@ -390,6 +407,7 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
     passwordHash,
     salt,
     role: email === CONFIG.adminEmail ? 'admin' : 'user',
+    status: 'active',
     oauthProvider: null,
     oauthId: null,
     createdAt: new Date().toISOString(),
@@ -398,6 +416,13 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
   await mutateDb((db) => {
     db.users.push(user);
     if (!db.carts[user.id]) db.carts[user.id] = [];
+    appendAudit(db, {
+      actorEmail: user.email,
+      action: 'user.signup',
+      targetType: 'user',
+      targetId: user.id,
+      summary: `New account created (${user.name})`,
+    });
   });
 
   await issueSession(req, res, user.id, parsed.data.remember);
@@ -425,6 +450,12 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.salt, user.passwordHash)) {
     recordFailedLogin(email);
     return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+  if (user.status === 'suspended') {
+    return res.status(403).json({
+      error: 'This account has been suspended. Contact support for assistance.',
+      code: 'ACCOUNT_SUSPENDED',
+    });
   }
 
   clearFailedLogins(email);
@@ -1040,18 +1071,126 @@ app.post('/api/orders/verify', checkoutLimiter, requireAuth, async (req, res) =>
 });
 
 // ========================
-// ADMIN OVERVIEW API
+// ADMIN MANAGEMENT API
 // ========================
+function buildUserRows(db) {
+  return db.users.map((u) => {
+    const userOrders = db.orders.filter((o) => o.userId === u.id);
+    const paidOrders = userOrders.filter((o) => o.status === 'paid');
+    const totalSpentInr = paidOrders.reduce((sum, o) => sum + o.totalInr, 0);
+    const licensesCount = userOrders.reduce((sum, o) => sum + (o.licenses?.length || 0), 0);
+    const activeSessionsCount = db.sessions.filter((s) => s.userId === u.id).length;
+    const sortedOrders = [...userOrders].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    return {
+      ...safeUser(u),
+      ordersCount: userOrders.length,
+      paidOrdersCount: paidOrders.length,
+      totalSpentInr,
+      licensesCount,
+      activeSessionsCount,
+      lastOrderAt: sortedOrders[0]?.createdAt || null,
+    };
+  });
+}
+
+function buildOrderRows(db) {
+  const userMap = new Map(db.users.map((u) => [u.id, u]));
+  return [...db.orders]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .map((o) => {
+      const owner = userMap.get(o.userId);
+      return {
+        ...o,
+        userName: owner?.name || 'Unknown',
+        userEmail: o.userEmail || owner?.email || 'unknown',
+        notes: o.notes || '',
+      };
+    });
+}
+
+function buildLicenseRows(db) {
+  const userMap = new Map(db.users.map((u) => [u.id, u]));
+  const rows = [];
+  for (const o of db.orders) {
+    const owner = userMap.get(o.userId);
+    for (const lic of o.licenses || []) {
+      rows.push({
+        ...lic,
+        orderId: o.id,
+        orderNumber: o.orderNumber,
+        userId: o.userId,
+        userName: owner?.name || 'Unknown',
+        userEmail: o.userEmail || owner?.email || 'unknown',
+      });
+    }
+  }
+  return rows.sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+}
+
+const adminUserPatchSchema = z.object({
+  role: z.enum(['user', 'admin']).optional(),
+  status: z.enum(['active', 'suspended']).optional(),
+});
+
+const adminOrderPatchSchema = z.object({
+  status: z.enum(['pending', 'paid', 'refunded', 'cancelled']).optional(),
+  notes: z.string().trim().max(500).optional(),
+  revokeLicenses: z.boolean().optional(),
+});
+
+const adminLicensePatchSchema = z.object({
+  status: z.enum(['active', 'revoked']),
+});
+
 app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
   const db = readDb();
   const paidOrders = db.orders.filter((o) => o.status === 'paid');
   const revenueInr = paidOrders.reduce((sum, o) => sum + o.totalInr, 0);
-  const recentOrders = [...db.orders]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  const allLicenses = buildLicenseRows(db);
+
+  // 14-day revenue breakdown
+  const dayBuckets = new Map();
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setUTCHours(0, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    dayBuckets.set(key, { date: key, revenueInr: 0, orders: 0 });
+  }
+  for (const o of paidOrders) {
+    const key = String(o.paidAt || o.createdAt).slice(0, 10);
+    const bucket = dayBuckets.get(key);
+    if (bucket) {
+      bucket.revenueInr += o.totalInr;
+      bucket.orders += 1;
+    }
+  }
+
+  // Top products by revenue
+  const productTotals = new Map();
+  for (const o of paidOrders) {
+    for (const item of o.items || []) {
+      const curr = productTotals.get(item.productSlug) || {
+        productSlug: item.productSlug,
+        productName: item.productName,
+        units: 0,
+        revenueInr: 0,
+      };
+      curr.units += item.quantity;
+      curr.revenueInr += item.unitPriceInr * item.quantity;
+      productTotals.set(item.productSlug, curr);
+    }
+  }
+  const topProducts = [...productTotals.values()].sort((a, b) => b.revenueInr - a.revenueInr);
+
+  const recentOrders = buildOrderRows(db)
     .slice(0, 20)
     .map((o) => ({
       id: o.id,
       orderNumber: o.orderNumber,
+      userName: o.userName,
       userEmail: o.userEmail,
       totalInr: o.totalInr,
       status: o.status,
@@ -1061,12 +1200,300 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
     }));
 
   return res.json({
+    storageMode: CONFIG.isVercel && !process.env.DATA_DIR ? 'ephemeral-tmp' : 'persistent-disk',
     usersCount: db.users.length,
+    activeUsersCount: db.users.filter((u) => (u.status || 'active') === 'active').length,
+    suspendedUsersCount: db.users.filter((u) => u.status === 'suspended').length,
     totalOrders: db.orders.length,
     paidOrders: paidOrders.length,
+    pendingOrders: db.orders.filter((o) => o.status === 'pending').length,
+    refundedOrders: db.orders.filter((o) => o.status === 'refunded').length,
     revenueInr,
+    totalLicenses: allLicenses.length,
+    activeLicenses: allLicenses.filter((l) => l.status === 'active').length,
+    revokedLicenses: allLicenses.filter((l) => l.status === 'revoked').length,
+    revenueByDay: [...dayBuckets.values()],
+    topProducts,
     recentOrders,
   });
+});
+
+app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const role = String(req.query.role || 'all').toLowerCase();
+  const status = String(req.query.status || 'all').toLowerCase();
+
+  let users = buildUserRows(readDb()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  if (q) {
+    users = users.filter(
+      (u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+    );
+  }
+  if (role === 'admin' || role === 'user') {
+    users = users.filter((u) => u.role === role);
+  }
+  if (status === 'active' || status === 'suspended') {
+    users = users.filter((u) => u.status === status);
+  }
+  return res.json({ users });
+});
+
+app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminUserPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid update payload.' });
+  }
+  const targetId = req.params.id;
+  if (targetId === req.user.id && (parsed.data.status === 'suspended' || parsed.data.role === 'user')) {
+    return res.status(400).json({ error: 'You cannot suspend or demote your own admin account.' });
+  }
+
+  const updated = await mutateDb((db) => {
+    const target = db.users.find((u) => u.id === targetId);
+    if (!target) return null;
+    const changes = [];
+    if (parsed.data.role && parsed.data.role !== target.role) {
+      changes.push(`role ${target.role} → ${parsed.data.role}`);
+      target.role = parsed.data.role;
+    }
+    if (parsed.data.status && parsed.data.status !== (target.status || 'active')) {
+      changes.push(`status ${target.status || 'active'} → ${parsed.data.status}`);
+      target.status = parsed.data.status;
+      if (parsed.data.status === 'suspended') {
+        db.sessions = db.sessions.filter((s) => s.userId !== target.id);
+      }
+    }
+    if (changes.length > 0) {
+      appendAudit(db, {
+        actorEmail: req.user.email,
+        action: 'admin.user.updated',
+        targetType: 'user',
+        targetId: target.id,
+        summary: `Updated ${target.email}: ${changes.join(', ')}`,
+      });
+    }
+    return buildUserRows(db).find((u) => u.id === target.id);
+  });
+
+  if (!updated) return res.status(404).json({ error: 'User not found.' });
+  return res.json({ user: updated });
+});
+
+app.get('/api/admin/orders', requireAuth, requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const status = String(req.query.status || 'all').toLowerCase();
+  const provider = String(req.query.provider || 'all').toLowerCase();
+
+  let orders = buildOrderRows(readDb());
+  if (q) {
+    orders = orders.filter(
+      (o) =>
+        o.orderNumber.toLowerCase().includes(q) ||
+        o.userEmail.toLowerCase().includes(q) ||
+        o.userName.toLowerCase().includes(q) ||
+        (o.items || []).some((i) => i.productName.toLowerCase().includes(q))
+    );
+  }
+  if (['pending', 'paid', 'refunded', 'cancelled'].includes(status)) {
+    orders = orders.filter((o) => o.status === status);
+  }
+  if (['sandbox', 'razorpay'].includes(provider)) {
+    orders = orders.filter((o) => o.paymentProvider === provider);
+  }
+  return res.json({ orders });
+});
+
+app.patch('/api/admin/orders/:id', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminOrderPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid order update.' });
+  }
+
+  let newlyPaidOrder = null;
+  let ownerUser = null;
+
+  const updated = await mutateDb((db) => {
+    const order = db.orders.find((o) => o.id === req.params.id);
+    if (!order) return null;
+    const changes = [];
+    if (typeof parsed.data.notes === 'string' && parsed.data.notes !== (order.notes || '')) {
+      order.notes = parsed.data.notes;
+      changes.push('updated staff notes');
+    }
+    if (parsed.data.status && parsed.data.status !== order.status) {
+      const prev = order.status;
+      order.status = parsed.data.status;
+      order.updatedAt = new Date().toISOString();
+      changes.push(`status ${prev} → ${parsed.data.status}`);
+
+      if (parsed.data.status === 'paid' && (!order.licenses || order.licenses.length === 0)) {
+        order.paidAt = order.paidAt || new Date().toISOString();
+        order.licenses = createLicensesForItems(order.items);
+        newlyPaidOrder = order;
+        ownerUser = db.users.find((u) => u.id === order.userId) || {
+          name: 'Customer',
+          email: order.userEmail,
+        };
+      }
+      if (
+        (parsed.data.status === 'refunded' || parsed.data.status === 'cancelled') &&
+        parsed.data.revokeLicenses !== false
+      ) {
+        for (const lic of order.licenses || []) {
+          lic.status = 'revoked';
+        }
+        if (order.licenses?.length) changes.push('revoked licenses');
+      }
+    }
+    if (changes.length > 0) {
+      appendAudit(db, {
+        actorEmail: req.user.email,
+        action: 'admin.order.updated',
+        targetType: 'order',
+        targetId: order.orderNumber,
+        summary: `Order ${order.orderNumber}: ${changes.join(', ')}`,
+      });
+    }
+    return buildOrderRows(db).find((o) => o.id === order.id);
+  });
+
+  if (!updated) return res.status(404).json({ error: 'Order not found.' });
+  if (newlyPaidOrder && ownerUser) {
+    await sendOrderReceiptEmail({
+      to: ownerUser.email,
+      name: ownerUser.name,
+      order: newlyPaidOrder,
+    }).catch(() => {});
+    notifyDiscordOrder({ order: newlyPaidOrder, user: ownerUser });
+  }
+  return res.json({ order: updated });
+});
+
+app.get('/api/admin/licenses', requireAuth, requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const status = String(req.query.status || 'all').toLowerCase();
+
+  let licenses = buildLicenseRows(readDb());
+  if (q) {
+    licenses = licenses.filter(
+      (l) =>
+        l.key.toLowerCase().includes(q) ||
+        l.userEmail.toLowerCase().includes(q) ||
+        l.productName.toLowerCase().includes(q) ||
+        l.orderNumber.toLowerCase().includes(q)
+    );
+  }
+  if (status === 'active' || status === 'revoked') {
+    licenses = licenses.filter((l) => l.status === status);
+  }
+  return res.json({ licenses });
+});
+
+app.patch('/api/admin/licenses/:id', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminLicensePatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid license status.' });
+  }
+
+  const updated = await mutateDb((db) => {
+    for (const order of db.orders) {
+      const lic = (order.licenses || []).find((l) => l.id === req.params.id);
+      if (lic) {
+        const prev = lic.status;
+        lic.status = parsed.data.status;
+        appendAudit(db, {
+          actorEmail: req.user.email,
+          action: 'admin.license.updated',
+          targetType: 'license',
+          targetId: lic.key,
+          summary: `License ${lic.key} (${order.orderNumber}): ${prev} → ${parsed.data.status}`,
+        });
+        return buildLicenseRows(db).find((r) => r.id === lic.id);
+      }
+    }
+    return null;
+  });
+
+  if (!updated) return res.status(404).json({ error: 'License not found.' });
+  return res.json({ license: updated });
+});
+
+app.get('/api/admin/audit', requireAuth, requireAdmin, (_req, res) => {
+  const logs = [...(readDb().auditLogs || [])]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 120);
+  return res.json({ logs });
+});
+
+app.get('/api/admin/export/:type', requireAuth, requireAdmin, (req, res) => {
+  const type = String(req.params.type || '').toLowerCase();
+  const db = readDb();
+  let csv = '';
+  let filename = '';
+
+  if (type === 'users') {
+    const rows = buildUserRows(db);
+    csv = toCsv(
+      ['ID', 'Name', 'Email', 'Role', 'Status', 'Provider', 'Orders', 'Total Spent (INR)', 'Licenses', 'Joined At'],
+      rows.map((u) => [
+        u.id,
+        u.name,
+        u.email,
+        u.role,
+        u.status,
+        u.oauthProvider || 'email',
+        u.ordersCount,
+        u.totalSpentInr,
+        u.licensesCount,
+        u.createdAt,
+      ])
+    );
+    filename = 'arjunx-users.csv';
+  } else if (type === 'orders') {
+    const rows = buildOrderRows(db);
+    csv = toCsv(
+      ['Order Number', 'Customer', 'Email', 'Status', 'Provider', 'Total (INR)', 'Items', 'Licenses', 'Created At', 'Paid At', 'Notes'],
+      rows.map((o) => [
+        o.orderNumber,
+        o.userName,
+        o.userEmail,
+        o.status,
+        o.paymentProvider,
+        o.totalInr,
+        (o.items || []).map((i) => `${i.productName} (${i.planLabel}) x${i.quantity}`).join('; '),
+        (o.licenses || []).map((l) => l.key).join('; '),
+        o.createdAt,
+        o.paidAt || '',
+        o.notes || '',
+      ])
+    );
+    filename = 'arjunx-orders.csv';
+  } else if (type === 'licenses') {
+    const rows = buildLicenseRows(db);
+    csv = toCsv(
+      ['Key', 'Status', 'Product', 'Plan', 'Order Number', 'Customer', 'Email', 'Issued At', 'Expires At'],
+      rows.map((l) => [
+        l.key,
+        l.status,
+        l.productName,
+        l.planLabel,
+        l.orderNumber,
+        l.userName,
+        l.userEmail,
+        l.issuedAt,
+        l.expiresAt || 'Lifetime',
+      ])
+    );
+    filename = 'arjunx-licenses.csv';
+  } else {
+    return res.status(400).json({ error: 'Invalid export type.' });
+  }
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(csv);
 });
 
 // 404 for unknown API paths

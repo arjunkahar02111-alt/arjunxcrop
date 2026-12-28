@@ -1,0 +1,1075 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Copy,
+  Download,
+  KeyRound,
+  LayoutDashboard,
+  Loader2,
+  Package,
+  RefreshCw,
+  Search,
+  Shield,
+  ShieldAlert,
+  TrendingUp,
+  Users,
+  X,
+} from 'lucide-react';
+import { SITE_CONFIG } from '../data/siteConfig';
+import {
+  api,
+  type ApiAdminLicenseRow,
+  type ApiAdminOrderRow,
+  type ApiAdminOverview,
+  type ApiAdminUserRow,
+  type ApiAuditLog,
+} from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { useStore } from '../context/StoreContext';
+import { useToast } from '../context/ToastContext';
+import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { cn } from '../utils/format';
+
+type AdminTab = 'overview' | 'users' | 'orders' | 'licenses' | 'audit';
+
+const ORDER_STATUS_STYLES: Record<string, string> = {
+  paid: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35',
+  pending: 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35',
+  refunded: 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/35',
+  cancelled: 'bg-zinc-500/15 text-zinc-300 ring-1 ring-zinc-500/35',
+};
+
+export function AdminPage() {
+  const navigate = useNavigate();
+  const { user, loading: authLoading, isAuthenticated } = useAuth();
+  const { format } = useStore();
+  const { showToast } = useToast();
+
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [overview, setOverview] = useState<ApiAdminOverview | null>(null);
+  const [users, setUsers] = useState<ApiAdminUserRow[]>([]);
+  const [orders, setOrders] = useState<ApiAdminOrderRow[]>([]);
+  const [licenses, setLicenses] = useState<ApiAdminLicenseRow[]>([]);
+  const [auditLogs, setAuditLogs] = useState<ApiAuditLog[]>([]);
+
+  const [userQuery, setUserQuery] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [userStatusFilter, setUserStatusFilter] = useState('all');
+
+  const [orderQuery, setOrderQuery] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [orderProviderFilter, setOrderProviderFilter] = useState('all');
+
+  const [licenseQuery, setLicenseQuery] = useState('');
+  const [licenseStatusFilter, setLicenseStatusFilter] = useState('all');
+
+  const [selectedUser, setSelectedUser] = useState<ApiAdminUserRow | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<ApiAdminOrderRow | null>(null);
+  const [orderNotesDraft, setOrderNotesDraft] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.title = `Admin Console — ${SITE_CONFIG.brandFull}`;
+  }, []);
+
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      navigate('/signin?redirect=/admin', { replace: true });
+    }
+  }, [authLoading, isAuthenticated, navigate]);
+
+  const loadAll = useCallback(async () => {
+    if (!user || user.role !== 'admin') return;
+    setRefreshing(true);
+    try {
+      const [ov, uRes, oRes, lRes, aRes] = await Promise.all([
+        api.admin.overview(),
+        api.admin.users(),
+        api.admin.orders(),
+        api.admin.licenses(),
+        api.admin.audit(),
+      ]);
+      setOverview(ov);
+      setUsers(uRes.users);
+      setOrders(oRes.orders);
+      setLicenses(lRes.licenses);
+      setAuditLogs(aRes.logs);
+    } catch (err) {
+      showToast({
+        title: 'Failed to load admin data',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        variant: 'error',
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [user, showToast]);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.role === 'admin') {
+      void loadAll();
+    }
+  }, [isAuthenticated, user, loadAll]);
+
+  useEffect(() => {
+    if (selectedOrder) setOrderNotesDraft(selectedOrder.notes || '');
+  }, [selectedOrder]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userQuery.trim().toLowerCase();
+    return users.filter((u) => {
+      if (q && !u.name.toLowerCase().includes(q) && !u.email.toLowerCase().includes(q)) return false;
+      if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+      if (userStatusFilter !== 'all' && u.status !== userStatusFilter) return false;
+      return true;
+    });
+  }, [users, userQuery, userRoleFilter, userStatusFilter]);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderQuery.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (
+        q &&
+        !o.orderNumber.toLowerCase().includes(q) &&
+        !o.userEmail.toLowerCase().includes(q) &&
+        !o.userName.toLowerCase().includes(q) &&
+        !o.items.some((i) => i.productName.toLowerCase().includes(q))
+      ) {
+        return false;
+      }
+      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
+      if (orderProviderFilter !== 'all' && o.paymentProvider !== orderProviderFilter) return false;
+      return true;
+    });
+  }, [orders, orderQuery, orderStatusFilter, orderProviderFilter]);
+
+  const filteredLicenses = useMemo(() => {
+    const q = licenseQuery.trim().toLowerCase();
+    return licenses.filter((l) => {
+      if (
+        q &&
+        !l.key.toLowerCase().includes(q) &&
+        !l.userEmail.toLowerCase().includes(q) &&
+        !l.productName.toLowerCase().includes(q) &&
+        !l.orderNumber.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (licenseStatusFilter !== 'all' && l.status !== licenseStatusFilter) return false;
+      return true;
+    });
+  }, [licenses, licenseQuery, licenseStatusFilter]);
+
+  const copyText = async (val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedKey(val);
+      showToast({ title: 'Copied to clipboard', variant: 'success' });
+      window.setTimeout(() => setCopiedKey(null), 1600);
+    } catch {
+      showToast({ title: 'Copy failed', variant: 'error' });
+    }
+  };
+
+  const handleUserPatch = async (
+    target: ApiAdminUserRow,
+    patch: { role?: 'user' | 'admin'; status?: 'active' | 'suspended' }
+  ) => {
+    setSavingId(target.id);
+    try {
+      const res = await api.admin.updateUser(target.id, patch);
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? res.user : u)));
+      if (selectedUser?.id === target.id) setSelectedUser(res.user);
+      showToast({ title: 'User updated', description: res.user.email, variant: 'success' });
+      void loadAll();
+    } catch (err) {
+      showToast({
+        title: 'Update failed',
+        description: err instanceof Error ? err.message : 'Unable to update user.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleOrderPatch = async (
+    target: ApiAdminOrderRow,
+    patch: { status?: ApiAdminOrderRow['status']; notes?: string }
+  ) => {
+    setSavingId(target.id);
+    try {
+      const res = await api.admin.updateOrder(target.id, patch);
+      setOrders((prev) => prev.map((o) => (o.id === target.id ? res.order : o)));
+      if (selectedOrder?.id === target.id) setSelectedOrder(res.order);
+      showToast({ title: 'Order updated', description: res.order.orderNumber, variant: 'success' });
+      void loadAll();
+    } catch (err) {
+      showToast({
+        title: 'Update failed',
+        description: err instanceof Error ? err.message : 'Unable to update order.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleLicenseToggle = async (lic: ApiAdminLicenseRow) => {
+    const nextStatus = lic.status === 'active' ? 'revoked' : 'active';
+    setSavingId(lic.id);
+    try {
+      const res = await api.admin.updateLicense(lic.id, nextStatus);
+      setLicenses((prev) => prev.map((l) => (l.id === lic.id ? res.license : l)));
+      showToast({
+        title: nextStatus === 'revoked' ? 'License revoked' : 'License reactivated',
+        description: lic.key,
+        variant: 'info',
+      });
+      void loadAll();
+    } catch (err) {
+      showToast({
+        title: 'Update failed',
+        description: err instanceof Error ? err.message : 'Unable to update license.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  if (authLoading || !user) {
+    return (
+      <section className="flex min-h-[70vh] items-center justify-center pt-28">
+        <Loader2 className="h-7 w-7 animate-spin text-red-400" />
+      </section>
+    );
+  }
+
+  if (user.role !== 'admin') {
+    return (
+      <section className="mx-auto flex min-h-[70vh] max-w-lg flex-col items-center justify-center px-5 pt-28 text-center">
+        <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/35 bg-red-500/12 text-red-400">
+          <ShieldAlert className="h-6 w-6" />
+        </span>
+        <h1 className="font-display mt-5 text-2xl font-bold text-white">Admin Access Required</h1>
+        <p className="mt-2 text-sm text-zinc-400">
+          This command console is restricted to authorized ArjunXCorporation administrators.
+        </p>
+        <Link to="/dashboard" className="btn-crimson mt-6 rounded-full px-6 py-2.5 text-sm font-bold text-white">
+          Return to Dashboard
+        </Link>
+      </section>
+    );
+  }
+
+  const maxDayRev = Math.max(1, ...(overview?.revenueByDay?.map((d) => d.revenueInr) || [1]));
+
+  const tabs: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard; count?: number }> = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'users', label: 'Users', icon: Users, count: users.length },
+    { id: 'orders', label: 'Orders', icon: Package, count: orders.length },
+    { id: 'licenses', label: 'Licenses', icon: KeyRound, count: licenses.length },
+    { id: 'audit', label: 'Audit Log', icon: Activity, count: auditLogs.length },
+  ];
+
+  const selectedUserOrders = selectedUser
+    ? orders.filter((o) => o.userId === selectedUser.id)
+    : [];
+
+  return (
+    <section className="mx-auto max-w-7xl px-4 pt-28 pb-24 sm:px-8 sm:pt-32">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <Link
+            to="/dashboard"
+            className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 transition hover:text-red-400"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Dashboard
+          </Link>
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-red-500/35 bg-red-500/15 text-red-400">
+              <Shield className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="font-display text-2xl font-extrabold text-white sm:text-3xl">
+                Admin Console
+              </h1>
+              <p className="text-xs text-zinc-400">
+                Manage users, orders, issued licenses, exports, and audit events
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void loadAll()}
+          disabled={refreshing}
+          className="inline-flex w-fit items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white disabled:opacity-60"
+        >
+          <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+          Refresh Data
+        </button>
+      </div>
+
+      {/* Ephemeral storage warning on Vercel serverless */}
+      {overview?.storageMode === 'ephemeral-tmp' && (
+        <div className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <div>
+            <p className="font-bold text-amber-100">Temporary serverless storage active (`/tmp`)</p>
+            <p className="mt-0.5 text-amber-200/85">
+              On Vercel without a persistent cloud database, records can reset on cold starts or
+              redeploys. Connect Supabase/Neon Postgres or host via Docker/Render with a persistent
+              disk for permanent production records.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Tab bar */}
+      <div className="mt-6 flex flex-wrap gap-1.5 rounded-2xl border border-white/[0.08] bg-black/45 p-1.5 backdrop-blur-xl">
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={cn(
+                'relative z-10 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors sm:text-sm',
+                active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="admin-console-tab"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 -z-10 rounded-xl bg-gradient-to-b from-red-500 to-red-600 shadow-[0_6px_20px_-6px_rgba(239,68,68,0.8)]"
+                />
+              )}
+              <Icon className="h-3.5 w-3.5" />
+              <span>{item.label}</span>
+              {typeof item.count === 'number' && (
+                <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[10px] font-bold">
+                  {item.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB CONTENT */}
+      <div className="mt-6">
+        {/* 1. OVERVIEW */}
+        {tab === 'overview' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <SpotlightCard className="p-5">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  <TrendingUp className="h-3.5 w-3.5 text-red-400" /> Revenue
+                </p>
+                <p className="mt-2 font-display text-2xl font-extrabold text-white sm:text-3xl">
+                  {format(overview?.revenueInr || 0)}
+                </p>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {overview?.paidOrders || 0} paid · {overview?.pendingOrders || 0} pending
+                </p>
+              </SpotlightCard>
+
+              <SpotlightCard className="p-5">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  <Users className="h-3.5 w-3.5 text-red-400" /> Users
+                </p>
+                <p className="mt-2 font-display text-2xl font-extrabold text-white sm:text-3xl">
+                  {overview?.usersCount || 0}
+                </p>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {overview?.activeUsersCount || 0} active · {overview?.suspendedUsersCount || 0}{' '}
+                  suspended
+                </p>
+              </SpotlightCard>
+
+              <SpotlightCard className="p-5">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  <Package className="h-3.5 w-3.5 text-red-400" /> Total Orders
+                </p>
+                <p className="mt-2 font-display text-2xl font-extrabold text-white sm:text-3xl">
+                  {overview?.totalOrders || 0}
+                </p>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {overview?.refundedOrders || 0} refunded
+                </p>
+              </SpotlightCard>
+
+              <SpotlightCard className="p-5">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  <KeyRound className="h-3.5 w-3.5 text-red-400" /> Active Licenses
+                </p>
+                <p className="mt-2 font-display text-2xl font-extrabold text-white sm:text-3xl">
+                  {overview?.activeLicenses || 0}
+                </p>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {overview?.revokedLicenses || 0} revoked
+                </p>
+              </SpotlightCard>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* 14-day revenue bar chart */}
+              <SpotlightCard className="p-6 lg:col-span-8">
+                <h2 className="text-sm font-bold text-white">14-Day Revenue (INR)</h2>
+                <div className="mt-6 flex h-44 items-end gap-2">
+                  {(overview?.revenueByDay || []).map((day) => {
+                    const pct = Math.max(6, Math.round((day.revenueInr / maxDayRev) * 100));
+                    return (
+                      <div
+                        key={day.date}
+                        title={`${day.date}: ${format(day.revenueInr)} (${day.orders} orders)`}
+                        className="group flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                      >
+                        <div className="relative flex h-full w-full items-end">
+                          <div
+                            className="w-full rounded-t-md bg-gradient-to-t from-red-700/80 via-red-500/85 to-rose-300/90 transition-all duration-300 group-hover:brightness-125"
+                            style={{ height: `${day.revenueInr > 0 ? pct : 4}%` }}
+                          />
+                        </div>
+                        <span className="hidden text-[9px] text-zinc-500 sm:block">
+                          {day.date.slice(5)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </SpotlightCard>
+
+              {/* Top solutions */}
+              <SpotlightCard className="p-6 lg:col-span-4">
+                <h2 className="text-sm font-bold text-white">Top Solutions</h2>
+                <div className="mt-4 space-y-3">
+                  {(overview?.topProducts || []).length === 0 ? (
+                    <p className="text-xs text-zinc-500">No paid sales recorded yet.</p>
+                  ) : (
+                    overview?.topProducts?.slice(0, 5).map((p) => (
+                      <div key={p.productSlug} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-bold text-white">{p.productName}</span>
+                          <span className="font-semibold text-red-300">{format(p.revenueInr)}</span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-zinc-500">{p.units} sold</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </SpotlightCard>
+            </div>
+          </div>
+        )}
+
+        {/* 2. USERS */}
+        {tab === 'users' && (
+          <div className="blaze-glass overflow-hidden rounded-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] p-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                  <input
+                    type="search"
+                    value={userQuery}
+                    onChange={(e) => setUserQuery(e.target.value)}
+                    placeholder="Search name or email..."
+                    className="rounded-full border border-white/10 bg-black/40 py-1.5 pr-4 pl-9 text-xs text-white outline-none focus:border-red-500/60"
+                  />
+                </div>
+                <select
+                  value={userRoleFilter}
+                  onChange={(e) => setUserRoleFilter(e.target.value)}
+                  className="rounded-full border border-white/10 bg-black/60 px-3 py-1.5 text-xs text-zinc-200 outline-none"
+                >
+                  <option value="all">All Roles</option>
+                  <option value="admin">Admin</option>
+                  <option value="user">User</option>
+                </select>
+                <select
+                  value={userStatusFilter}
+                  onChange={(e) => setUserStatusFilter(e.target.value)}
+                  className="rounded-full border border-white/10 bg-black/60 px-3 py-1.5 text-xs text-zinc-200 outline-none"
+                >
+                  <option value="all">All Status</option>
+                  <option value="active">Active</option>
+                  <option value="suspended">Suspended</option>
+                </select>
+              </div>
+              <a
+                href={api.admin.exportUrl('users')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
+              >
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </a>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead className="border-b border-white/[0.06] bg-white/[0.02] text-[10.5px] tracking-wider text-zinc-400 uppercase">
+                  <tr>
+                    <th className="px-5 py-3">User</th>
+                    <th className="px-4 py-3">Provider</th>
+                    <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Orders</th>
+                    <th className="px-4 py-3">Spent</th>
+                    <th className="px-4 py-3">Joined</th>
+                    <th className="px-5 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {filteredUsers.map((u) => (
+                    <tr key={u.id} className="transition hover:bg-white/[0.025]">
+                      <td className="px-5 py-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedUser(u)}
+                          className="text-left hover:text-red-300"
+                        >
+                          <p className="font-bold text-white">{u.name}</p>
+                          <p className="text-[11px] text-zinc-400">{u.email}</p>
+                        </button>
+                      </td>
+                      <td className="px-4 py-3.5 capitalize text-zinc-300">
+                        {u.oauthProvider || 'Email'}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                            u.role === 'admin'
+                              ? 'bg-red-500/20 text-red-300 ring-1 ring-red-500/40'
+                              : 'bg-white/[0.06] text-zinc-300'
+                          )}
+                        >
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                            u.status === 'active'
+                              ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                              : 'bg-red-500/15 text-red-300 ring-1 ring-red-500/35'
+                          )}
+                        >
+                          {u.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-zinc-200">{u.ordersCount}</td>
+                      <td className="px-4 py-3.5 font-bold text-white">
+                        {format(u.totalSpentInr)}
+                      </td>
+                      <td className="px-4 py-3.5 text-zinc-400">
+                        {new Date(u.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedUser(u)}
+                            className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-white/25"
+                          >
+                            View
+                          </button>
+                          {u.id !== user.id && (
+                            <button
+                              type="button"
+                              disabled={savingId === u.id}
+                              onClick={() =>
+                                void handleUserPatch(u, {
+                                  status: u.status === 'active' ? 'suspended' : 'active',
+                                })
+                              }
+                              className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                            >
+                              {u.status === 'active' ? 'Suspend' : 'Activate'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredUsers.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-5 py-10 text-center text-zinc-500">
+                        No users match your filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* 3. ORDERS */}
+        {tab === 'orders' && (
+          <div className="blaze-glass overflow-hidden rounded-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] p-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                  <input
+                    type="search"
+                    value={orderQuery}
+                    onChange={(e) => setOrderQuery(e.target.value)}
+                    placeholder="Order #, email, product..."
+                    className="rounded-full border border-white/10 bg-black/40 py-1.5 pr-4 pl-9 text-xs text-white outline-none focus:border-red-500/60"
+                  />
+                </div>
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => setOrderStatusFilter(e.target.value)}
+                  className="rounded-full border border-white/10 bg-black/60 px-3 py-1.5 text-xs text-zinc-200 outline-none"
+                >
+                  <option value="all">All Status</option>
+                  <option value="paid">Paid</option>
+                  <option value="pending">Pending</option>
+                  <option value="refunded">Refunded</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+                <select
+                  value={orderProviderFilter}
+                  onChange={(e) => setOrderProviderFilter(e.target.value)}
+                  className="rounded-full border border-white/10 bg-black/60 px-3 py-1.5 text-xs text-zinc-200 outline-none"
+                >
+                  <option value="all">All Providers</option>
+                  <option value="sandbox">Sandbox</option>
+                  <option value="razorpay">Razorpay</option>
+                </select>
+              </div>
+              <a
+                href={api.admin.exportUrl('orders')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
+              >
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </a>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] text-left text-xs">
+                <thead className="border-b border-white/[0.06] bg-white/[0.02] text-[10.5px] tracking-wider text-zinc-400 uppercase">
+                  <tr>
+                    <th className="px-5 py-3">Order #</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Items</th>
+                    <th className="px-4 py-3">Total</th>
+                    <th className="px-4 py-3">Provider</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-5 py-3 text-right">Manage</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {filteredOrders.map((o) => (
+                    <tr key={o.id} className="transition hover:bg-white/[0.025]">
+                      <td className="px-5 py-3.5 font-mono font-bold text-red-300">
+                        {o.orderNumber}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-semibold text-white">{o.userName}</p>
+                        <p className="text-[11px] text-zinc-400">{o.userEmail}</p>
+                      </td>
+                      <td className="px-4 py-3.5 text-zinc-300">
+                        {o.items.map((i) => `${i.productName} (${i.planLabel})`).join(', ')}
+                      </td>
+                      <td className="px-4 py-3.5 font-bold text-white">{format(o.totalInr)}</td>
+                      <td className="px-4 py-3.5 capitalize text-zinc-400">{o.paymentProvider}</td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                            ORDER_STATUS_STYLES[o.status] || ORDER_STATUS_STYLES.pending
+                          )}
+                        >
+                          {o.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-zinc-400">
+                        {new Date(o.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrder(o)}
+                          className="rounded-lg border border-white/10 px-3 py-1 text-[11px] font-semibold text-zinc-200 hover:border-red-500/45 hover:text-white"
+                        >
+                          Manage
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredOrders.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-5 py-10 text-center text-zinc-500">
+                        No orders match your filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* 4. LICENSES */}
+        {tab === 'licenses' && (
+          <div className="blaze-glass overflow-hidden rounded-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] p-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                  <input
+                    type="search"
+                    value={licenseQuery}
+                    onChange={(e) => setLicenseQuery(e.target.value)}
+                    placeholder="License key, email, order #..."
+                    className="rounded-full border border-white/10 bg-black/40 py-1.5 pr-4 pl-9 text-xs text-white outline-none focus:border-red-500/60"
+                  />
+                </div>
+                <select
+                  value={licenseStatusFilter}
+                  onChange={(e) => setLicenseStatusFilter(e.target.value)}
+                  className="rounded-full border border-white/10 bg-black/60 px-3 py-1.5 text-xs text-zinc-200 outline-none"
+                >
+                  <option value="all">All Status</option>
+                  <option value="active">Active</option>
+                  <option value="revoked">Revoked</option>
+                </select>
+              </div>
+              <a
+                href={api.admin.exportUrl('licenses')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
+              >
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </a>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="border-b border-white/[0.06] bg-white/[0.02] text-[10.5px] tracking-wider text-zinc-400 uppercase">
+                  <tr>
+                    <th className="px-5 py-3">License Key</th>
+                    <th className="px-4 py-3">Product</th>
+                    <th className="px-4 py-3">Owner</th>
+                    <th className="px-4 py-3">Order #</th>
+                    <th className="px-4 py-3">Expires</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-5 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {filteredLicenses.map((lic) => (
+                    <tr key={lic.id} className="transition hover:bg-white/[0.025]">
+                      <td className="px-5 py-3.5">
+                        <div className="inline-flex items-center gap-2 font-mono font-bold text-red-300">
+                          <span>{lic.key}</span>
+                          <button
+                            type="button"
+                            onClick={() => void copyText(lic.key)}
+                            className="text-zinc-500 hover:text-white"
+                            aria-label={`Copy ${lic.key}`}
+                          >
+                            {copiedKey === lic.key ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-zinc-200">
+                        {lic.productName} · {lic.planLabel}
+                      </td>
+                      <td className="px-4 py-3.5 text-zinc-400">{lic.userEmail}</td>
+                      <td className="px-4 py-3.5 font-mono text-zinc-300">{lic.orderNumber}</td>
+                      <td className="px-4 py-3.5 text-zinc-400">
+                        {lic.expiresAt ? new Date(lic.expiresAt).toLocaleDateString() : 'Lifetime'}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                            lic.status === 'active'
+                              ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                              : 'bg-red-500/15 text-red-300 ring-1 ring-red-500/35'
+                          )}
+                        >
+                          {lic.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          type="button"
+                          disabled={savingId === lic.id}
+                          onClick={() => void handleLicenseToggle(lic)}
+                          className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-red-500/45 disabled:opacity-50"
+                        >
+                          {lic.status === 'active' ? 'Revoke' : 'Reactivate'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredLicenses.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-10 text-center text-zinc-500">
+                        No licenses match your filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* 5. AUDIT LOG */}
+        {tab === 'audit' && (
+          <div className="blaze-glass rounded-3xl p-5 sm:p-6">
+            <h2 className="text-sm font-bold text-white">Security &amp; Management Audit Log</h2>
+            <div className="mt-4 space-y-2.5">
+              {auditLogs.length === 0 ? (
+                <p className="py-8 text-center text-xs text-zinc-500">No audit entries yet.</p>
+              ) : (
+                auditLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex flex-col justify-between gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 sm:flex-row sm:items-center"
+                  >
+                    <div>
+                      <p className="text-xs font-semibold text-white">{log.summary}</p>
+                      <p className="mt-0.5 font-mono text-[10.5px] text-zinc-500">
+                        {log.action} · by {log.actorEmail}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10.5px] text-zinc-500">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* USER DETAIL MODAL */}
+      <AnimatePresence>
+        {selectedUser && (
+          <div className="fixed inset-0 z-[560] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedUser(null)}
+              className="absolute inset-0 bg-black/75 backdrop-blur-md"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/12 bg-[#120507]/96 p-6 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedUser(null)}
+                className="absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <h3 className="font-display text-xl font-bold text-white">{selectedUser.name}</h3>
+              <p className="text-xs text-zinc-400">{selectedUser.email}</p>
+
+              <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                  <p className="text-[10px] text-zinc-500 uppercase">Orders</p>
+                  <p className="mt-1 font-bold text-white">{selectedUser.ordersCount}</p>
+                </div>
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                  <p className="text-[10px] text-zinc-500 uppercase">Spent</p>
+                  <p className="mt-1 font-bold text-white">{format(selectedUser.totalSpentInr)}</p>
+                </div>
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                  <p className="text-[10px] text-zinc-500 uppercase">Licenses</p>
+                  <p className="mt-1 font-bold text-white">{selectedUser.licensesCount}</p>
+                </div>
+              </div>
+
+              {selectedUser.id !== user.id && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleUserPatch(selectedUser, {
+                        role: selectedUser.role === 'admin' ? 'user' : 'admin',
+                      })
+                    }
+                    className="rounded-full border border-white/12 bg-white/[0.05] px-4 py-1.5 text-xs font-semibold text-zinc-200 hover:border-red-500/45"
+                  >
+                    {selectedUser.role === 'admin' ? 'Demote to User' : 'Promote to Admin'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleUserPatch(selectedUser, {
+                        status: selectedUser.status === 'active' ? 'suspended' : 'active',
+                      })
+                    }
+                    className="rounded-full border border-red-500/35 bg-red-500/12 px-4 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/20"
+                  >
+                    {selectedUser.status === 'active' ? 'Suspend Account' : 'Reactivate Account'}
+                  </button>
+                </div>
+              )}
+
+              <h4 className="mt-6 text-xs font-bold tracking-wider text-zinc-400 uppercase">
+                Purchase History
+              </h4>
+              <div className="mt-2.5 space-y-2">
+                {selectedUserOrders.length === 0 ? (
+                  <p className="text-xs text-zinc-500">No purchases yet.</p>
+                ) : (
+                  selectedUserOrders.map((o) => (
+                    <div
+                      key={o.id}
+                      className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-mono font-bold text-red-300">{o.orderNumber}</p>
+                        <p className="text-[11px] text-zinc-400">
+                          {o.items.map((i) => i.productName).join(', ')}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-bold text-white">{format(o.totalInr)}</p>
+                        <p className="text-[10px] uppercase text-zinc-400">{o.status}</p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ORDER MANAGE MODAL */}
+      <AnimatePresence>
+        {selectedOrder && (
+          <div className="fixed inset-0 z-[560] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedOrder(null)}
+              className="absolute inset-0 bg-black/75 backdrop-blur-md"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/12 bg-[#120507]/96 p-6 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <p className="font-mono text-xs text-red-400">{selectedOrder.orderNumber}</p>
+              <h3 className="mt-0.5 font-display text-xl font-bold text-white">
+                {selectedOrder.userName} · {format(selectedOrder.totalInr)}
+              </h3>
+              <p className="text-xs text-zinc-400">{selectedOrder.userEmail}</p>
+
+              <div className="mt-4">
+                <label className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                  Order Status
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {(['paid', 'pending', 'refunded', 'cancelled'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={savingId === selectedOrder.id}
+                      onClick={() => void handleOrderPatch(selectedOrder, { status: st })}
+                      className={cn(
+                        'rounded-full px-3.5 py-1.5 text-xs font-bold uppercase transition',
+                        selectedOrder.status === st
+                          ? 'bg-red-500 text-white'
+                          : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/25'
+                      )}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <label className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                  Internal Staff Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={orderNotesDraft}
+                  onChange={(e) => setOrderNotesDraft(e.target.value)}
+                  placeholder="Add verification notes, refund reference, or delivery info..."
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white outline-none focus:border-red-500/60"
+                />
+                <button
+                  type="button"
+                  disabled={savingId === selectedOrder.id}
+                  onClick={() => void handleOrderPatch(selectedOrder, { notes: orderNotesDraft })}
+                  className="btn-crimson mt-2 rounded-full px-4 py-1.5 text-xs font-bold text-white"
+                >
+                  Save Notes
+                </button>
+              </div>
+
+              {selectedOrder.licenses.length > 0 && (
+                <div className="mt-5">
+                  <p className="text-[11px] font-bold tracking-wider text-zinc-400 uppercase">
+                    Issued License Keys
+                  </p>
+                  <div className="mt-2 space-y-2">
+                    {selectedOrder.licenses.map((lic) => (
+                      <div
+                        key={lic.id}
+                        className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-black/40 px-3 py-2"
+                      >
+                        <span className="font-mono text-xs font-bold text-red-300">{lic.key}</span>
+                        <span className="text-[10px] uppercase text-zinc-400">{lic.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+}

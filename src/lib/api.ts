@@ -112,13 +112,24 @@ export interface ApiCheckoutResponse {
 }
 
 export interface ApiAdminOverview {
+  storageMode?: 'persistent-disk' | 'ephemeral-tmp';
   usersCount: number;
+  activeUsersCount?: number;
+  suspendedUsersCount?: number;
   totalOrders: number;
   paidOrders: number;
+  pendingOrders?: number;
+  refundedOrders?: number;
   revenueInr: number;
+  totalLicenses?: number;
+  activeLicenses?: number;
+  revokedLicenses?: number;
+  revenueByDay?: Array<{ date: string; revenueInr: number; orders: number }>;
+  topProducts?: Array<{ productSlug: string; productName: string; units: number; revenueInr: number }>;
   recentOrders: Array<{
     id: string;
     orderNumber: string;
+    userName?: string;
     userEmail: string;
     totalInr: number;
     status: string;
@@ -126,6 +137,40 @@ export interface ApiAdminOverview {
     itemCount: number;
     createdAt: string;
   }>;
+}
+
+export interface ApiAdminUserRow extends ApiUser {
+  status: 'active' | 'suspended';
+  ordersCount: number;
+  paidOrdersCount: number;
+  totalSpentInr: number;
+  licensesCount: number;
+  activeSessionsCount: number;
+  lastOrderAt: string | null;
+}
+
+export interface ApiAdminOrderRow extends Omit<ApiOrder, 'status'> {
+  status: 'pending' | 'paid' | 'refunded' | 'cancelled';
+  userName: string;
+  notes: string;
+}
+
+export interface ApiAdminLicenseRow extends ApiLicense {
+  orderId: string;
+  orderNumber: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+}
+
+export interface ApiAuditLog {
+  id: string;
+  actorEmail: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  createdAt: string;
 }
 
 export class ApiError extends Error {
@@ -239,5 +284,52 @@ export const api = {
 
   admin: {
     overview: () => request<ApiAdminOverview>('/api/admin/overview'),
+    users: (params?: { q?: string; role?: string; status?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set('q', params.q);
+      if (params?.role && params.role !== 'all') qs.set('role', params.role);
+      if (params?.status && params.status !== 'all') qs.set('status', params.status);
+      const q = qs.toString();
+      return request<{ users: ApiAdminUserRow[] }>(`/api/admin/users${q ? `?${q}` : ''}`);
+    },
+    updateUser: (id: string, payload: { role?: 'user' | 'admin'; status?: 'active' | 'suspended' }) =>
+      request<{ user: ApiAdminUserRow }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    orders: (params?: { q?: string; status?: string; provider?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set('q', params.q);
+      if (params?.status && params.status !== 'all') qs.set('status', params.status);
+      if (params?.provider && params.provider !== 'all') qs.set('provider', params.provider);
+      const q = qs.toString();
+      return request<{ orders: ApiAdminOrderRow[] }>(`/api/admin/orders${q ? `?${q}` : ''}`);
+    },
+    updateOrder: (
+      id: string,
+      payload: {
+        status?: 'pending' | 'paid' | 'refunded' | 'cancelled';
+        notes?: string;
+        revokeLicenses?: boolean;
+      }
+    ) =>
+      request<{ order: ApiAdminOrderRow }>(`/api/admin/orders/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    licenses: (params?: { q?: string; status?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set('q', params.q);
+      if (params?.status && params.status !== 'all') qs.set('status', params.status);
+      const q = qs.toString();
+      return request<{ licenses: ApiAdminLicenseRow[] }>(`/api/admin/licenses${q ? `?${q}` : ''}`);
+    },
+    updateLicense: (id: string, status: 'active' | 'revoked') =>
+      request<{ license: ApiAdminLicenseRow }>(`/api/admin/licenses/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }),
+    audit: () => request<{ logs: ApiAuditLog[] }>('/api/admin/audit'),
+    exportUrl: (type: 'users' | 'orders' | 'licenses') => `/api/admin/export/${type}`,
   },
 };

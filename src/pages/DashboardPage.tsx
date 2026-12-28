@@ -182,11 +182,19 @@ export function DashboardPage() {
       {/* Admin overview (visible only to admins) */}
       {adminOverview && (
         <SpotlightCard className="mt-6 p-6">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Shield className="h-4 w-4 text-red-400" /> Admin Overview
-            </h2>
-            <span className="text-xs text-zinc-400">Store-wide metrics</span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                <Shield className="h-4 w-4 text-red-400" /> Admin Overview
+              </h2>
+              <p className="text-xs text-zinc-400">Live store-wide metrics &amp; management</p>
+            </div>
+            <Link
+              to="/admin"
+              className="btn-crimson btn-shimmer inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-white"
+            >
+              Open Admin Console →
+            </Link>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
