@@ -240,16 +240,39 @@ export async function lookupVehicleOsint(rawNumber) {
       },
     });
 
-    const contentType = res.headers.get('content-type') || '';
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const rawText = await res.text().catch(() => '');
+    const trimmedText = rawText.trim();
+
+    // Detect HTML pages or JavaScript anti-bot/browser-check challenges (e.g. InfinityFree/ByetHost).
+    // Never bypass browser verification challenges, never leak raw HTML/URLs to clients,
+    // and never charge user tokens when upstream returns a challenge page instead of data.
+    const looksLikeHtmlOrChallenge =
+      contentType.includes('text/html') ||
+      /^<!doctype\s+html/i.test(trimmedText) ||
+      /^<html\b/i.test(trimmedText) ||
+      (/<script\b/i.test(trimmedText) &&
+        (/__test=/i.test(trimmedText) ||
+          /slowaes/i.test(trimmedText) ||
+          /requires?\s+javascript/i.test(trimmedText) ||
+          /enable\s+javascript/i.test(trimmedText)));
+
+    if (looksLikeHtmlOrChallenge) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'OSINT_CHALLENGE_BLOCKED',
+        error:
+          'Upstream API host returned a JavaScript browser-check page instead of API data. Host vehicle2.php on a server/VPS without forced browser verification, or use a direct JSON endpoint. No tokens were charged.',
+      };
+    }
+
     let parsed = null;
-    if (contentType.includes('application/json')) {
-      parsed = await res.json().catch(() => null);
-    } else {
-      const text = await res.text().catch(() => '');
+    if (trimmedText) {
       try {
-        parsed = JSON.parse(text);
+        parsed = JSON.parse(trimmedText);
       } catch {
-        parsed = text.trim() ? { raw: text.trim().slice(0, 4000) } : null;
+        parsed = { raw: trimmedText.slice(0, 8000) };
       }
     }
 
