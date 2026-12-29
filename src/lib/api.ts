@@ -24,6 +24,26 @@ export interface ApiAppConfig {
   discordWebhookEnabled?: boolean;
   vehicleOsintEnabled?: boolean;
   osintVehicleCost?: number;
+  freeSignupTokens?: number;
+}
+
+export interface ApiTokenRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  requestedTokens: number;
+  contactHandle: string;
+  note: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reminderCount: number;
+  lastRemindedAt: string | null;
+  adminNote: string;
+  grantedTokens: number | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ApiVehicleOsintResponse {
@@ -273,6 +293,21 @@ export const api = {
       if (model) qs.set('model', model);
       return request<ApiVehicleImageResponse>(`/api/osint/vehicle-image?${qs.toString()}`);
     },
+    myTokenRequests: () => request<{ requests: ApiTokenRequest[] }>('/api/osint/token-requests/mine'),
+    createTokenRequest: (payload: {
+      requestedTokens: number;
+      contactHandle?: string;
+      note?: string;
+    }) =>
+      request<{ request: ApiTokenRequest }>('/api/osint/token-requests', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    remindTokenRequest: (id: string) =>
+      request<{ request: ApiTokenRequest }>(
+        `/api/osint/token-requests/${encodeURIComponent(id)}/remind`,
+        { method: 'POST' }
+      ),
   },
 
   auth: {
@@ -361,7 +396,19 @@ export const api = {
         licenses: ApiAdminLicenseRow[];
         auditLogs: ApiAuditLog[];
         osintLogs?: ApiAdminOsintLog[];
+        tokenRequests?: ApiTokenRequest[];
       }>('/api/admin/bootstrap'),
+    resolveTokenRequest: (
+      id: string,
+      payload: { action: 'approve' | 'reject'; grantTokens?: number; adminNote?: string }
+    ) =>
+      request<{ request: ApiTokenRequest; user: ApiAdminUserRow | null }>(
+        `/api/admin/token-requests/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      ),
     osintHealth: () => request<ApiAdminOsintHealth>('/api/admin/osint/health'),
     osintLogs: (params?: { q?: string; status?: string }) => {
       const qs = new URLSearchParams();

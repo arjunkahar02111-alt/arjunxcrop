@@ -178,6 +178,37 @@ export function notifyDiscordOrder({ order, user }) {
   });
 }
 
+export function notifyDiscordTokenRequest({ request, user, isReminder = false }) {
+  const fields = [
+    { name: 'User', value: `${user.name} (${user.email})`.slice(0, 160), inline: false },
+    { name: 'Requested Pack', value: `${request.requestedTokens} OSINT Tokens`, inline: true },
+    {
+      name: 'Contact',
+      value: request.contactHandle ? String(request.contactHandle).slice(0, 80) : 'Not provided',
+      inline: true,
+    },
+  ];
+  if (request.note) {
+    fields.push({ name: 'Message', value: String(request.note).slice(0, 400), inline: false });
+  }
+  if (isReminder) {
+    fields.push({
+      name: 'Reminder #',
+      value: String(request.reminderCount || 1),
+      inline: true,
+    });
+  }
+
+  void postWebhook({
+    title: isReminder
+      ? `Reminder: Token Request — ${request.requestedTokens} Tokens`
+      : `New OSINT Token Request — ${request.requestedTokens} Tokens`,
+    color: isReminder ? 0xf59e0b : 0xef4444,
+    fields,
+    timestamp: new Date().toISOString(),
+  });
+}
+
 /**
  * Proxies authorized vehicle registration lookups through server-side env vars.
  * Never exposes upstream endpoint URL, api_key, or token to clients or error messages.

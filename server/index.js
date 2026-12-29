@@ -24,6 +24,7 @@ import {
   lookupVehicleOsint,
   notifyDiscordOrder,
   notifyDiscordSignup,
+  notifyDiscordTokenRequest,
 } from './integrations.js';
 import { getActiveStorageMode, initDb, mutateDb, readDb, syncDb } from './db.js';
 import {
@@ -445,6 +446,8 @@ app.get('/api/health', (_req, res) => {
 });
 
 const OSINT_VEHICLE_COST = 10;
+const SIGNUP_FREE_OSINT_TOKENS = 10;
+const TOKEN_REMIND_COOLDOWN_MS = 5 * 60 * 1000;
 
 app.get('/api/config', (_req, res) => {
   res.json({
@@ -456,6 +459,7 @@ app.get('/api/config', (_req, res) => {
     discordWebhookEnabled: hasDiscordWebhook(),
     vehicleOsintEnabled: hasVehicleOsint(),
     osintVehicleCost: OSINT_VEHICLE_COST,
+    freeSignupTokens: SIGNUP_FREE_OSINT_TOKENS,
     storageMode: getActiveStorageMode(),
   });
 });
@@ -632,6 +636,141 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
   });
 });
 
+// ========================
+// OSINT TOKEN REQUESTS & ADMIN REMINDERS
+// ========================
+const tokenRequestCreateSchema = z.object({
+  requestedTokens: z
+    .number()
+    .int('Token pack must be a whole number.')
+    .min(10, 'Minimum request is 10 tokens.')
+    .max(50000, 'Maximum single request is 50,000 tokens.'),
+  contactHandle: z.string().trim().max(120).optional().default(''),
+  note: z.string().trim().max(400).optional().default(''),
+});
+
+const tokenRequestLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please wait a minute and try again.' },
+});
+
+app.get('/api/osint/token-requests/mine', requireAuth, (req, res) => {
+  const requests = [...(readDb().tokenRequests || [])]
+    .filter((r) => r.userId === req.user.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 15);
+  return res.json({ requests });
+});
+
+app.post('/api/osint/token-requests', tokenRequestLimiter, requireAuth, async (req, res) => {
+  const parsed = tokenRequestCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid token request.',
+    });
+  }
+
+  const outcome = await mutateDb((db) => {
+    if (!Array.isArray(db.tokenRequests)) db.tokenRequests = [];
+    const existingPending = db.tokenRequests.find(
+      (r) => r.userId === req.user.id && r.status === 'pending'
+    );
+    if (existingPending) {
+      return { conflict: existingPending };
+    }
+    const now = new Date().toISOString();
+    const record = {
+      id: randomId(),
+      userId: req.user.id,
+      userName: req.user.name,
+      userEmail: req.user.email,
+      requestedTokens: parsed.data.requestedTokens,
+      contactHandle: parsed.data.contactHandle || '',
+      note: parsed.data.note || '',
+      status: 'pending',
+      reminderCount: 0,
+      lastRemindedAt: null,
+      adminNote: '',
+      grantedTokens: null,
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.tokenRequests.push(record);
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'osint.token_request.created',
+      targetType: 'token_request',
+      targetId: record.id,
+      summary: `${req.user.email} requested ${record.requestedTokens} OSINT tokens`,
+    });
+    return { record };
+  });
+
+  if (outcome.conflict) {
+    return res.status(409).json({
+      error: 'You already have a pending token request. You can send a reminder to the admin instead.',
+      code: 'REQUEST_PENDING',
+      request: outcome.conflict,
+    });
+  }
+
+  notifyDiscordTokenRequest({ request: outcome.record, user: req.user, isReminder: false });
+  return res.status(201).json({ request: outcome.record });
+});
+
+app.post('/api/osint/token-requests/:id/remind', tokenRequestLimiter, requireAuth, async (req, res) => {
+  const targetId = req.params.id;
+  const nowMs = Date.now();
+
+  const outcome = await mutateDb((db) => {
+    if (!Array.isArray(db.tokenRequests)) db.tokenRequests = [];
+    const rec = db.tokenRequests.find((r) => r.id === targetId && r.userId === req.user.id);
+    if (!rec) return { error: 'Token request not found.', status: 404 };
+    if (rec.status !== 'pending') {
+      return { error: 'Only pending requests can send reminders.', status: 400 };
+    }
+    const lastTs = rec.lastRemindedAt
+      ? new Date(rec.lastRemindedAt).getTime()
+      : new Date(rec.createdAt).getTime();
+    const waitMs = lastTs + TOKEN_REMIND_COOLDOWN_MS - nowMs;
+    if (waitMs > 0) {
+      const waitMin = Math.max(1, Math.ceil(waitMs / 60000));
+      return {
+        error: `Reminder sent recently. Please wait ${waitMin} minute${waitMin === 1 ? '' : 's'} before reminding again.`,
+        status: 429,
+        retryAfterMs: waitMs,
+      };
+    }
+
+    rec.reminderCount = (rec.reminderCount || 0) + 1;
+    rec.lastRemindedAt = new Date(nowMs).toISOString();
+    rec.updatedAt = rec.lastRemindedAt;
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'osint.token_request.reminded',
+      targetType: 'token_request',
+      targetId: rec.id,
+      summary: `${req.user.email} reminded admin about ${rec.requestedTokens} token request (#${rec.reminderCount})`,
+    });
+    return { record: rec };
+  });
+
+  if (outcome.error) {
+    return res.status(outcome.status || 400).json({
+      error: outcome.error,
+      retryAfterMs: outcome.retryAfterMs,
+    });
+  }
+
+  notifyDiscordTokenRequest({ request: outcome.record, user: req.user, isReminder: true });
+  return res.json({ request: outcome.record });
+});
+
 app.get('/api/community/discord', async (_req, res) => {
   const data = await fetchDiscordCommunity();
   res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300');
@@ -672,7 +811,7 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
     salt,
     role: email === CONFIG.adminEmail ? 'admin' : 'user',
     status: 'active',
-    osintTokens: 0,
+    osintTokens: SIGNUP_FREE_OSINT_TOKENS,
     oauthProvider: null,
     oauthId: null,
     createdAt: new Date().toISOString(),
@@ -686,7 +825,7 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
       action: 'user.signup',
       targetType: 'user',
       targetId: user.id,
-      summary: `New account created (${user.name})`,
+      summary: `New account created (${user.name}) · +${SIGNUP_FREE_OSINT_TOKENS} free OSINT tokens`,
     });
   });
 
@@ -906,12 +1045,21 @@ async function upsertOauthUser({ provider, providerId, email, name }) {
         passwordHash: null,
         salt: null,
         role: normalizedEmail === CONFIG.adminEmail ? 'admin' : 'user',
+        status: 'active',
+        osintTokens: SIGNUP_FREE_OSINT_TOKENS,
         oauthProvider: provider,
         oauthId: providerId,
         createdAt: new Date().toISOString(),
       };
       db.users.push(user);
       if (!db.carts[user.id]) db.carts[user.id] = [];
+      appendAudit(db, {
+        actorEmail: user.email,
+        action: 'user.signup',
+        targetType: 'user',
+        targetId: user.id,
+        summary: `New ${provider} account created (${user.name}) · +${SIGNUP_FREE_OSINT_TOKENS} free OSINT tokens`,
+      });
     } else if (!user.oauthProvider) {
       user.oauthProvider = provider;
       user.oauthId = providerId;
@@ -1524,6 +1672,9 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
   const osintLogs = [...(db.osintLogs || [])]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 250);
+  const tokenRequests = [...(db.tokenRequests || [])]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 150);
 
   return res.json({
     overview: buildOverviewData(db),
@@ -1532,7 +1683,73 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
     licenses,
     auditLogs,
     osintLogs,
+    tokenRequests,
   });
+});
+
+const adminTokenRequestPatchSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  grantTokens: z.number().int().min(1).max(100000).optional(),
+  adminNote: z.string().trim().max(240).optional().default(''),
+});
+
+app.patch('/api/admin/token-requests/:id', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminTokenRequestPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid token request action.',
+    });
+  }
+
+  const targetId = req.params.id;
+  const outcome = await mutateDb((db) => {
+    if (!Array.isArray(db.tokenRequests)) db.tokenRequests = [];
+    const reqRec = db.tokenRequests.find((r) => r.id === targetId);
+    if (!reqRec) return { error: 'Token request not found.', status: 404 };
+    if (reqRec.status !== 'pending') {
+      return { error: `Request is already ${reqRec.status}.`, status: 400 };
+    }
+
+    const now = new Date().toISOString();
+    reqRec.adminNote = parsed.data.adminNote || '';
+    reqRec.resolvedBy = req.user.email;
+    reqRec.resolvedAt = now;
+    reqRec.updatedAt = now;
+
+    if (parsed.data.action === 'approve') {
+      const targetUser = db.users.find((u) => u.id === reqRec.userId);
+      if (!targetUser) return { error: 'Requesting user no longer exists.', status: 404 };
+      const grantAmount = parsed.data.grantTokens ?? reqRec.requestedTokens;
+      const previous = normalizeTokens(targetUser.osintTokens);
+      const next = previous + grantAmount;
+      targetUser.osintTokens = next;
+      reqRec.status = 'approved';
+      reqRec.grantedTokens = grantAmount;
+      appendAudit(db, {
+        actorEmail: req.user.email,
+        action: 'admin.token_request.approved',
+        targetType: 'token_request',
+        targetId: reqRec.id,
+        summary: `Approved token request for ${targetUser.email}: +${grantAmount} (${previous} → ${next})`,
+      });
+      return { request: reqRec, user: buildUserRows(db).find((u) => u.id === targetUser.id) };
+    }
+
+    reqRec.status = 'rejected';
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.token_request.rejected',
+      targetType: 'token_request',
+      targetId: reqRec.id,
+      summary: `Rejected token request for ${reqRec.userEmail} (${reqRec.requestedTokens} tokens)`,
+    });
+    return { request: reqRec, user: null };
+  });
+
+  if (outcome.error) {
+    return res.status(outcome.status || 400).json({ error: outcome.error });
+  }
+  return res.json(outcome);
 });
 
 app.get('/api/admin/osint/health', requireAuth, requireAdmin, async (_req, res) => {

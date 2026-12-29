@@ -18,6 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { BuyTokensModal } from '../components/ui/BuyTokensModal';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -33,6 +34,7 @@ export function DashboardPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
+  const [buyTokensOpen, setBuyTokensOpen] = useState(false);
   const signingOutRef = useRef(false);
 
   useEffect(() => {
@@ -190,11 +192,22 @@ export function DashboardPage() {
               Lookup ↗
             </Link>
           </div>
-          <p className="mt-2 font-display text-3xl font-extrabold text-white tabular-nums">
-            {user.osintTokens ?? 0}
-          </p>
+          <div className="mt-2 flex items-end justify-between gap-2">
+            <p className="font-display text-3xl font-extrabold text-white tabular-nums">
+              {user.osintTokens ?? 0}
+            </p>
+            <button
+              type="button"
+              onClick={() => setBuyTokensOpen(true)}
+              className="rounded-lg border border-red-500/35 bg-red-500/12 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-red-200 uppercase transition hover:border-red-400 hover:bg-red-500/24 hover:text-white"
+            >
+              Buy Tokens
+            </button>
+          </div>
         </SpotlightCard>
       </div>
+
+      <BuyTokensModal open={buyTokensOpen} onClose={() => setBuyTokensOpen(false)} />
 
       {/* Admin overview (visible only to admins) */}
       {adminOverview && (

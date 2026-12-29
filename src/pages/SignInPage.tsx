@@ -180,8 +180,8 @@ export function SignInPage() {
   const perks = [
     {
       icon: KeyRound,
-      title: 'Instant License Delivery',
-      desc: 'Unique keys land in your dashboard immediately after checkout.',
+      title: '10 Free OSINT Tokens',
+      desc: 'Every new account starts with 10 free tokens for Vehicle OSINT.',
     },
     {
       icon: ShoppingBag,

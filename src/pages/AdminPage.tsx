@@ -33,6 +33,7 @@ import {
   type ApiAdminOverview,
   type ApiAdminUserRow,
   type ApiAuditLog,
+  type ApiTokenRequest,
 } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
@@ -67,6 +68,7 @@ export function AdminPage() {
   const [licenses, setLicenses] = useState<ApiAdminLicenseRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<ApiAuditLog[]>([]);
   const [osintLogs, setOsintLogs] = useState<ApiAdminOsintLog[]>([]);
+  const [tokenRequests, setTokenRequests] = useState<ApiTokenRequest[]>([]);
   const [osintHealth, setOsintHealth] = useState<ApiAdminOsintHealth | null>(null);
   const [checkingOsintHealth, setCheckingOsintHealth] = useState(false);
 
@@ -114,6 +116,7 @@ export function AdminPage() {
       setLicenses(data.licenses);
       setAuditLogs(data.auditLogs);
       setOsintLogs(data.osintLogs || []);
+      setTokenRequests(data.tokenRequests || []);
       setLastUpdatedAt(new Date());
       setInitialLoaded(true);
     } catch (err) {
@@ -285,6 +288,38 @@ export function AdminPage() {
     }
   };
 
+  const handleResolveTokenRequest = async (
+    reqItem: ApiTokenRequest,
+    action: 'approve' | 'reject'
+  ) => {
+    setSavingId(reqItem.id);
+    try {
+      const res = await api.admin.resolveTokenRequest(reqItem.id, {
+        action,
+        grantTokens: action === 'approve' ? reqItem.requestedTokens : undefined,
+      });
+      setTokenRequests((prev) => prev.map((r) => (r.id === reqItem.id ? res.request : r)));
+      if (res.user) {
+        setUsers((prev) => prev.map((u) => (u.id === res.user!.id ? res.user! : u)));
+        if (selectedUser?.id === res.user.id) setSelectedUser(res.user);
+      }
+      showToast({
+        title: action === 'approve' ? `Approved +${reqItem.requestedTokens} tokens` : 'Request rejected',
+        description: reqItem.userEmail,
+        variant: 'success',
+      });
+      void loadAll();
+    } catch (err) {
+      showToast({
+        title: 'Action failed',
+        description: err instanceof Error ? err.message : 'Unable to update request.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const handleOrderPatch = async (
     target: ApiAdminOrderRow,
     patch: { status?: ApiAdminOrderRow['status']; notes?: string }
@@ -357,12 +392,19 @@ export function AdminPage() {
 
   const maxDayRev = Math.max(1, ...(overview?.revenueByDay?.map((d) => d.revenueInr) || [1]));
 
+  const pendingTokenRequestsCount = tokenRequests.filter((r) => r.status === 'pending').length;
+
   const tabs: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard; count?: number }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'users', label: 'Users', icon: Users, count: users.length },
     { id: 'orders', label: 'Orders', icon: Package, count: orders.length },
     { id: 'licenses', label: 'Licenses', icon: KeyRound, count: licenses.length },
-    { id: 'osint', label: 'OSINT', icon: SearchCheck, count: osintLogs.length },
+    {
+      id: 'osint',
+      label: 'OSINT',
+      icon: SearchCheck,
+      count: pendingTokenRequestsCount > 0 ? pendingTokenRequestsCount : osintLogs.length,
+    },
     { id: 'audit', label: 'Audit Log', icon: Activity, count: auditLogs.length },
   ];
 
@@ -1093,6 +1135,101 @@ export function AdminPage() {
                   {osintTokensSpent}
                 </p>
               </SpotlightCard>
+            </div>
+
+            {/* Pending & Recent Token Requests Queue */}
+            <div className="blaze-glass overflow-hidden rounded-3xl">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4">
+                <div className="flex items-center gap-2.5">
+                  <Coins className="h-4 w-4 text-red-400" />
+                  <h2 className="text-sm font-bold text-white">Token Purchase Requests</h2>
+                  {pendingTokenRequestsCount > 0 && (
+                    <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300 ring-1 ring-amber-500/40">
+                      {pendingTokenRequestsCount} pending
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono text-[11px] text-zinc-500">
+                  {tokenRequests.length} total
+                </span>
+              </div>
+
+              {tokenRequests.length === 0 ? (
+                <p className="px-5 py-8 text-center text-xs text-zinc-500">
+                  No token requests yet. When users run out of tokens, their requests appear here.
+                </p>
+              ) : (
+                <div className="divide-y divide-white/[0.05]">
+                  {tokenRequests.slice(0, 20).map((reqItem) => (
+                    <div
+                      key={reqItem.id}
+                      className="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white">{reqItem.userName}</span>
+                          <span className="text-xs text-zinc-400">{reqItem.userEmail}</span>
+                          <span className="rounded-full border border-red-500/35 bg-red-500/14 px-2 py-0.5 font-mono text-[10px] font-bold text-red-200 tabular-nums">
+                            {reqItem.requestedTokens} tokens
+                          </span>
+                          {reqItem.reminderCount > 0 && reqItem.status === 'pending' && (
+                            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                              Reminded {reqItem.reminderCount}×
+                            </span>
+                          )}
+                        </div>
+                        {(reqItem.note || reqItem.contactHandle) && (
+                          <p className="text-xs text-zinc-300">
+                            {reqItem.contactHandle && (
+                              <span className="mr-2 font-mono text-[11px] text-zinc-400">
+                                [{reqItem.contactHandle}]
+                              </span>
+                            )}
+                            {reqItem.note}
+                          </p>
+                        )}
+                        <p className="font-mono text-[10px] text-zinc-500">
+                          {new Date(reqItem.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {reqItem.status === 'pending' ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={savingId === reqItem.id}
+                              onClick={() => void handleResolveTokenRequest(reqItem, 'approve')}
+                              className="btn-crimson rounded-xl px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                            >
+                              Approve +{reqItem.requestedTokens}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingId === reqItem.id}
+                              onClick={() => void handleResolveTokenRequest(reqItem, 'reject')}
+                              className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:border-red-500/45 hover:text-red-200 disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        ) : (
+                          <span
+                            className={cn(
+                              'rounded-full px-2.5 py-1 text-[10px] font-bold uppercase',
+                              reqItem.status === 'approved'
+                                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                                : 'bg-red-500/15 text-red-300 ring-1 ring-red-500/35'
+                            )}
+                          >
+                            {reqItem.status}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Search & Filter History Table */}

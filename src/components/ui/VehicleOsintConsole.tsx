@@ -11,6 +11,7 @@ import {
   Expand,
   FileText,
   Gauge,
+  History,
   Info,
   Loader2,
   Lock,
@@ -18,6 +19,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Sparkles,
   User,
   X,
 } from 'lucide-react';
@@ -27,11 +29,38 @@ import {
   type ApiVehicleImageResponse,
   type ApiVehicleOsintResponse,
 } from '../../lib/api';
-import { SITE_CONFIG } from '../../data/siteConfig';
+import { BuyTokensModal } from './BuyTokensModal';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { cn } from '../../utils/format';
+
+const RECENT_PLATES_KEY = 'arjunx.recent_plates';
+
+function loadRecentPlates(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_PLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === 'string').slice(0, 5)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentPlate(plate: string): string[] {
+  const clean = plate.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!clean) return loadRecentPlates();
+  const next = [clean, ...loadRecentPlates().filter((p) => p !== clean)].slice(0, 5);
+  try {
+    localStorage.setItem(RECENT_PLATES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
 
 interface ParsedField {
   key: string;
@@ -473,8 +502,11 @@ export function VehicleOsintConsole() {
   const [photoError, setPhotoError] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [buyModalOpen, setBuyModalOpen] = useState(false);
+  const [recentPlates, setRecentPlates] = useState<string[]>(loadRecentPlates);
 
   const lookupCost = appConfig.osintVehicleCost ?? 10;
+  const freeSignupTokens = appConfig.freeSignupTokens ?? 10;
   const tokenBalance = user?.osintTokens ?? 0;
   const hasEnoughTokens = !isAuthenticated || tokenBalance >= lookupCost;
   const normalizedPlate = plate.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -574,6 +606,7 @@ export function VehicleOsintConsole() {
         acceptedTerms: true,
       });
       setResult(res);
+      setRecentPlates(saveRecentPlate(res.query));
       await refreshAuth();
       showToast({
         title: 'Dossier ready',
@@ -661,13 +694,22 @@ export function VehicleOsintConsole() {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-red-200 uppercase tabular-nums">
               <Coins className="h-3 w-3 text-red-400" />
               {isAuthenticated
                 ? `${tokenBalance} Tokens · ${lookupCost}/search`
-                : `${lookupCost} Tokens / Search`}
+                : `${freeSignupTokens} Free on Signup`}
             </span>
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => setBuyModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-white/14 bg-white/[0.04] px-3 py-1 font-mono text-[10px] font-bold tracking-[0.1em] text-zinc-200 uppercase transition hover:border-red-500/50 hover:bg-red-500/16 hover:text-white"
+              >
+                Buy Tokens
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10px] font-medium tracking-[0.12em] text-zinc-300 uppercase">
               <ShieldCheck className="h-3 w-3 text-red-400" />
               Rate-Limited
@@ -718,16 +760,15 @@ export function VehicleOsintConsole() {
                 <ArrowUpRight className="h-4 w-4" />
               </Link>
             ) : !hasEnoughTokens ? (
-              <a
-                href={SITE_CONFIG.discordInvite}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl border border-red-500/45 bg-red-500/14 px-6 py-3.5 font-display text-sm font-bold tracking-[0.04em] text-red-100 uppercase transition hover:border-red-400 hover:bg-red-500/24"
+              <button
+                type="button"
+                onClick={() => setBuyModalOpen(true)}
+                className="btn-crimson btn-shimmer inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl px-6 py-3.5 font-display text-sm font-bold tracking-[0.04em] text-white uppercase"
               >
-                <Coins className="h-4 w-4 text-red-400" />
-                Need {lookupCost} Tokens
+                <Coins className="h-4 w-4" />
+                Buy Tokens
                 <ArrowUpRight className="h-4 w-4" />
-              </a>
+              </button>
             ) : (
               <button
                 type="submit"
@@ -749,22 +790,54 @@ export function VehicleOsintConsole() {
             )}
           </div>
 
-          {isAuthenticated && !hasEnoughTokens && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs text-zinc-300">
+          {!isAuthenticated && (
+            <div className="flex items-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/[0.06] px-4 py-2.5 text-xs text-zinc-200">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-red-400" />
               <span>
-                Your balance is{' '}
-                <strong className="font-mono text-white tabular-nums">{tokenBalance}</strong> tokens.
-                Each successful lookup uses <strong className="font-mono text-white">{lookupCost}</strong>{' '}
-                tokens — failed or not-found queries are never charged.
+                New members receive{' '}
+                <strong className="font-mono text-white">{freeSignupTokens} free OSINT tokens</strong>{' '}
+                instantly on signup — enough for your first vehicle lookup.
               </span>
-              <a
-                href={SITE_CONFIG.discordInvite}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0 font-semibold text-red-400 underline decoration-red-500/35 underline-offset-4 hover:text-red-300"
+            </div>
+          )}
+
+          {isAuthenticated && !hasEnoughTokens && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-500/[0.07] px-4 py-3 text-xs text-zinc-200">
+              <span>
+                Tokens exhausted (balance:{' '}
+                <strong className="font-mono text-white tabular-nums">{tokenBalance}</strong>).
+                Message or remind the admin to top up your account instantly.
+              </span>
+              <button
+                type="button"
+                onClick={() => setBuyModalOpen(true)}
+                className="shrink-0 font-semibold text-red-300 underline decoration-red-400/50 underline-offset-4 transition hover:text-white"
               >
-                Request Tokens on Discord
-              </a>
+                Buy Tokens / Remind Admin
+              </button>
+            </div>
+          )}
+
+          {/* Member Recent Searched Plates quick-fill strip */}
+          {isAuthenticated && recentPlates.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.12em] text-zinc-500 uppercase">
+                <History className="h-3 w-3 text-red-400/80" />
+                Recent
+              </span>
+              {recentPlates.map((rp) => (
+                <button
+                  key={rp}
+                  type="button"
+                  onClick={() => {
+                    setPlate(rp);
+                    setError(null);
+                  }}
+                  className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] font-semibold tracking-wider text-zinc-300 transition hover:border-red-500/45 hover:bg-red-500/12 hover:text-white"
+                >
+                  {rp}
+                </button>
+              ))}
             </div>
           )}
 
@@ -1217,6 +1290,8 @@ export function VehicleOsintConsole() {
           )}
         </AnimatePresence>
       </div>
+
+      <BuyTokensModal open={buyModalOpen} onClose={() => setBuyModalOpen(false)} />
     </div>
   );
 }
