@@ -19,20 +19,10 @@ import { HeroWordmark } from '../components/effects/HeroWordmark';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 import { BrandMarquee } from '../components/effects/BrandMarquee';
 import { MagneticButton } from '../components/effects/MagneticButton';
-import { SectionProgressRail } from '../components/effects/SectionProgressRail';
 import { AnimatedPrice } from '../components/effects/AnimatedPrice';
 import { GuaranteeShowcase } from '../components/ui/GuaranteeShowcase';
 import { WelcomeBackBar } from '../components/ui/WelcomeBackBar';
 import { setPageMeta } from '../utils/seo';
-
-const HOME_CHAPTERS = [
-  { id: 'hero', label: 'Hero' },
-  { id: 'showcase', label: 'Solutions' },
-  { id: 'reviews', label: 'Reviews' },
-  { id: 'guarantee', label: 'Guarantee' },
-  { id: 'osint', label: 'OSINT' },
-  { id: 'why-us', label: 'Why Us' },
-];
 
 function ReviewCard({ item }: { item: TestimonialItem }) {
   return (
@@ -112,8 +102,6 @@ export function HomePage() {
 
   return (
     <div className="overflow-x-clip">
-      <SectionProgressRail chapters={HOME_CHAPTERS} />
-
       {/* 1. HERO SECTION */}
       <section
         id="hero"

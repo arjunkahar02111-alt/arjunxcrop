@@ -1,20 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Search, ShoppingBag, User, Volume2, VolumeX } from 'lucide-react';
+import { Search, ShoppingBag, User } from 'lucide-react';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import { BrandMark } from '../ui/BrandMark';
 import { NotificationBell } from '../ui/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
-import { isSoundEnabled, playUiSound, setSoundEnabled } from '../../utils/soundEngine';
 import { cn } from '../../utils/format';
 
 export function Navbar() {
   const { pathname } = useLocation();
   const { user, isAuthenticated } = useAuth();
-  const { currency, cartCount, openPrefs, setCommandOpen, t } = useStore();
+  const { cartCount, setCommandOpen, t } = useStore();
   const [scrollRatio, setScrollRatio] = useState(0);
-  const [soundOn, setSoundOn] = useState(isSoundEnabled);
 
   const { scrollYProgress } = useScroll();
   const progressScale = useSpring(scrollYProgress, { stiffness: 180, damping: 28, restDelta: 0.001 });
@@ -144,36 +142,6 @@ export function Navbar() {
             <span className="hidden font-mono text-[10px] tracking-wider text-zinc-400 lg:inline">
               ⌘K
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openPrefs('currency')}
-            className="inline-flex h-9 min-w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/40 hover:bg-red-500/12 hover:text-white"
-            aria-label={`Currency and language settings (${currency.code})`}
-            title={`${currency.code} · Preferences`}
-          >
-            {currency.symbol.trim()}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !soundOn;
-              setSoundOn(next);
-              setSoundEnabled(next);
-              if (next) playUiSound('open', true);
-            }}
-            className={cn(
-              'hidden h-9 w-9 items-center justify-center rounded-full border transition sm:inline-flex',
-              soundOn
-                ? 'border-red-500/45 bg-red-500/15 text-red-300'
-                : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:border-white/25 hover:text-white'
-            )}
-            aria-label={soundOn ? 'Mute UI sound effects' : 'Enable UI sound effects'}
-            title={soundOn ? 'UI sounds: ON' : 'UI sounds: OFF'}
-          >
-            {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
           </button>
 
           <NotificationBell />
