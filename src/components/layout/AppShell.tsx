@@ -15,6 +15,8 @@ import { PreferencesModal } from './PreferencesModal';
 import { CommandPalette } from './CommandPalette';
 import { Lightbox } from './Lightbox';
 import { AnnouncementOverlay } from '../ui/AnnouncementOverlay';
+import { MaintenanceOverlay } from '../ui/MaintenanceOverlay';
+import { BrandPreloader } from '../effects/BrandPreloader';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname, hash } = useLocation();
@@ -92,6 +94,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <PreferencesModal />
       <CommandPalette />
       <AnnouncementOverlay />
+      <MaintenanceOverlay />
+      <BrandPreloader />
       <Lightbox />
     </div>
   );

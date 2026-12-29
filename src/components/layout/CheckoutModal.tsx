@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, CheckCircle2, Copy, Loader2, Lock, ShieldCheck, X } from 'lucide-react';
-import { api, ApiError, type ApiOrder } from '../../lib/api';
+import { Check, CheckCircle2, Copy, Loader2, Lock, ShieldCheck, Tag, X } from 'lucide-react';
+import { api, ApiError, type ApiCouponValidation, type ApiOrder } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -63,12 +63,42 @@ export function CheckoutModal({
   const [error, setError] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<ApiOrder | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [couponInput, setCouponInput] = useState('');
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<ApiCouponValidation | null>(null);
+
+  const effectiveTotalInr = appliedCoupon ? appliedCoupon.finalTotalInr : totalInr;
 
   const handleClose = () => {
     if (submitting) return;
     setError(null);
+    setCouponError(null);
+    setCouponInput('');
+    setAppliedCoupon(null);
     setCompletedOrder(null);
     onClose();
+  };
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    setCouponLoading(true);
+    setCouponError(null);
+    try {
+      const res = await api.coupons.validate({ code, subtotalInr: totalInr });
+      setAppliedCoupon(res);
+      showToast({
+        title: `Promo ${res.code} applied`,
+        description: `You save ${format(res.discountInr)} on this order.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Invalid promo code.');
+    } finally {
+      setCouponLoading(false);
+    }
   };
 
   const handleCopy = async (key: string) => {
@@ -96,13 +126,18 @@ export function CheckoutModal({
     try {
       const res = await api.orders.checkout(
         payload.mode === 'cart'
-          ? { mode: 'cart', currency: currency.code }
+          ? {
+              mode: 'cart',
+              currency: currency.code,
+              couponCode: appliedCoupon?.code || undefined,
+            }
           : {
               mode: 'single',
               productSlug: payload.productSlug,
               planId: payload.planId,
               quantity: payload.quantity ?? 1,
               currency: currency.code,
+              couponCode: appliedCoupon?.code || undefined,
             }
       );
 
@@ -328,15 +363,70 @@ export function CheckoutModal({
                     <span className="text-zinc-400">Account</span>
                     <span className="truncate font-medium text-zinc-200">{user?.email}</span>
                   </div>
+
+                  {/* Promo Coupon Box */}
+                  <div className="border-t border-white/[0.06] pt-2.5">
+                    {appliedCoupon ? (
+                      <div className="flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-mono font-bold text-emerald-300">
+                          <Tag className="h-3.5 w-3.5" />
+                          {appliedCoupon.code} (-{format(appliedCoupon.discountInr)})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAppliedCoupon(null);
+                            setCouponInput('');
+                          }}
+                          className="text-zinc-400 hover:text-white"
+                          aria-label="Remove coupon"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => {
+                            setCouponInput(e.target.value.toUpperCase());
+                            if (couponError) setCouponError(null);
+                          }}
+                          placeholder="Promo code (optional)"
+                          className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/50 px-3 py-1.5 font-mono text-xs text-white uppercase placeholder-zinc-500 outline-none focus:border-red-500/55"
+                        />
+                        <button
+                          type="button"
+                          disabled={couponLoading || !couponInput.trim()}
+                          onClick={() => void handleApplyCoupon()}
+                          className="shrink-0 rounded-xl border border-red-500/35 bg-red-500/14 px-3.5 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-500/24 hover:text-white disabled:opacity-45"
+                        >
+                          {couponLoading ? '…' : 'Apply'}
+                        </button>
+                      </div>
+                    )}
+                    {couponError && <p className="mt-1.5 text-[11px] text-red-300">{couponError}</p>}
+                  </div>
+
                   <div className="flex items-center justify-between border-t border-white/[0.06] pt-2">
                     <span className="text-zinc-400">Order Total</span>
-                    <span className="text-lg font-extrabold text-white">{format(totalInr)}</span>
+                    <div className="flex items-baseline gap-2">
+                      {appliedCoupon && (
+                        <span className="text-xs text-zinc-500 line-through">
+                          {format(totalInr)}
+                        </span>
+                      )}
+                      <span className="text-lg font-extrabold text-white">
+                        {format(effectiveTotalInr)}
+                      </span>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2 pt-1 text-xs text-zinc-500">
                     <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                     {appConfig.paymentsMode === 'razorpay'
                       ? 'Verified server-side with HMAC-SHA256 before issuing license keys.'
-                      : 'Prices validated on server. Instant license key saved to your dashboard.'}
+                      : 'Prices & coupons validated on server. Instant license key saved to your dashboard.'}
                   </div>
                 </div>
 
@@ -358,9 +448,9 @@ export function CheckoutModal({
                       Processing...
                     </>
                   ) : appConfig.paymentsMode === 'razorpay' ? (
-                    `Pay ${format(totalInr)}`
+                    `Pay ${format(effectiveTotalInr)}`
                   ) : (
-                    `Confirm Order (${format(totalInr)})`
+                    `Confirm Order (${format(effectiveTotalInr)})`
                   )}
                 </button>
               </>

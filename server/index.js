@@ -91,7 +91,6 @@ app.use(
 app.use('/api', async (req, res, next) => {
   if (
     req.path === '/health' ||
-    req.path === '/config' ||
     req.path === '/catalog' ||
     req.path === '/rates' ||
     req.path === '/community/discord' ||
@@ -105,6 +104,9 @@ app.use('/api', async (req, res, next) => {
         req.path.startsWith('/admin') ||
         req.path.startsWith('/osint') ||
         req.path.startsWith('/notifications') ||
+        req.path.startsWith('/coupons') ||
+        req.path.startsWith('/tickets') ||
+        req.path.startsWith('/referrals') ||
         req.path === '/auth/me' ||
         req.path === '/auth/session',
     });
@@ -390,6 +392,7 @@ const signupSchema = z.object({
   email: z.string().trim().email('Enter a valid email address').max(140),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
   remember: z.boolean().optional().default(true),
+  ref: z.string().trim().max(24).optional().default(''),
 });
 
 const loginSchema = z.object({
@@ -422,6 +425,7 @@ const checkoutSchema = z.discriminatedUnion('mode', [
   z.object({
     mode: z.literal('cart'),
     currency: z.string().trim().max(10).optional().default('INR'),
+    couponCode: z.string().trim().max(32).optional().default(''),
   }),
   z.object({
     mode: z.literal('single'),
@@ -429,6 +433,7 @@ const checkoutSchema = z.discriminatedUnion('mode', [
     planId: z.string().trim().min(1).max(40),
     quantity: z.number().int().min(1).max(20).optional().default(1),
     currency: z.string().trim().max(10).optional().default('INR'),
+    couponCode: z.string().trim().max(32).optional().default(''),
   }),
 ]);
 
@@ -450,7 +455,89 @@ const OSINT_VEHICLE_COST = 10;
 const SIGNUP_FREE_OSINT_TOKENS = 10;
 const TOKEN_REMIND_COOLDOWN_MS = 5 * 60 * 1000;
 
+function getLiveSettings(db) {
+  const s = db?.siteSettings || {};
+  return {
+    maintenanceMode: Boolean(s.maintenanceMode),
+    maintenanceMessage:
+      typeof s.maintenanceMessage === 'string' && s.maintenanceMessage.trim()
+        ? s.maintenanceMessage.trim()
+        : 'We are deploying a scheduled upgrade. Back online shortly.',
+    freeSignupTokens: Number.isInteger(s.freeSignupTokens) && s.freeSignupTokens >= 0
+      ? s.freeSignupTokens
+      : SIGNUP_FREE_OSINT_TOKENS,
+    osintVehicleCost: Number.isInteger(s.osintVehicleCost) && s.osintVehicleCost >= 1
+      ? s.osintVehicleCost
+      : OSINT_VEHICLE_COST,
+    referralBonusTokens: Number.isInteger(s.referralBonusTokens) && s.referralBonusTokens >= 0
+      ? s.referralBonusTokens
+      : 10,
+    updatedBy: s.updatedBy || 'system',
+    updatedAt: s.updatedAt || null,
+  };
+}
+
+function generateReferralCode(users) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const existing = new Set((users || []).map((u) => u.referralCode).filter(Boolean));
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    let suffix = '';
+    for (let i = 0; i < 5; i += 1) {
+      suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    const candidate = `AX-${suffix}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `AX-${randomId().slice(0, 6).toUpperCase()}`;
+}
+
+function maskEmailAddress(email) {
+  const [local = '', domain = ''] = String(email || '').split('@');
+  if (!domain) return '***';
+  const vis = local.slice(0, Math.min(2, local.length));
+  return `${vis}${'*'.repeat(Math.max(2, Math.min(5, local.length - vis.length)))}@${domain}`;
+}
+
+function evaluateCoupon(db, rawCode, subtotalInr) {
+  const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!code) return { ok: false, error: 'Enter a promo code.', status: 400 };
+  const coupon = (db.coupons || []).find((c) => c.code === code);
+  if (!coupon) return { ok: false, error: 'Promo code not found.', status: 404 };
+  if (!coupon.active) return { ok: false, error: 'This promo code is currently paused.', status: 400 };
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() <= Date.now()) {
+    return { ok: false, error: 'This promo code has expired.', status: 400 };
+  }
+  if (coupon.maxUses > 0 && (coupon.usedCount || 0) >= coupon.maxUses) {
+    return { ok: false, error: 'This promo code has reached its redemption limit.', status: 400 };
+  }
+  const minInr = Number(coupon.minOrderInr) || 0;
+  if (subtotalInr < minInr) {
+    return {
+      ok: false,
+      error: `Minimum order of ₹${minInr.toLocaleString('en-IN')} required for ${code}.`,
+      status: 400,
+    };
+  }
+  const rawDiscount =
+    coupon.type === 'percent'
+      ? Math.round((subtotalInr * Math.min(95, Math.max(1, coupon.value))) / 100)
+      : Math.round(Math.max(1, coupon.value));
+  // Keep at least ₹1 payable server-side
+  const discountInr = Math.min(Math.max(0, subtotalInr - 1), Math.max(0, rawDiscount));
+  return {
+    ok: true,
+    coupon,
+    code: coupon.code,
+    type: coupon.type,
+    value: coupon.value,
+    discountInr,
+    subtotalInr,
+    finalTotalInr: Math.max(1, subtotalInr - discountInr),
+  };
+}
+
 app.get('/api/config', (_req, res) => {
+  const settings = getLiveSettings(readDb());
   res.json({
     paymentsMode: hasRazorpay() ? 'razorpay' : 'sandbox',
     razorpayKeyId: hasRazorpay() ? CONFIG.razorpayKeyId : null,
@@ -459,8 +546,11 @@ app.get('/api/config', (_req, res) => {
     googleOAuthEnabled: hasGoogleOAuth(),
     discordWebhookEnabled: hasDiscordWebhook(),
     vehicleOsintEnabled: hasVehicleOsint(),
-    osintVehicleCost: OSINT_VEHICLE_COST,
-    freeSignupTokens: SIGNUP_FREE_OSINT_TOKENS,
+    osintVehicleCost: settings.osintVehicleCost,
+    freeSignupTokens: settings.freeSignupTokens,
+    referralBonusTokens: settings.referralBonusTokens,
+    maintenanceMode: settings.maintenanceMode,
+    maintenanceMessage: settings.maintenanceMessage,
     storageMode: getActiveStorageMode(),
   });
 });
@@ -525,13 +615,15 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
   }
 
   // Check current live balance BEFORE calling upstream API
-  const liveUser = readDb().users.find((u) => u.id === req.user.id);
+  const liveDbForCost = readDb();
+  const osintCost = getLiveSettings(liveDbForCost).osintVehicleCost;
+  const liveUser = liveDbForCost.users.find((u) => u.id === req.user.id);
   const currentBalance = normalizeTokens(liveUser?.osintTokens);
-  if (currentBalance < OSINT_VEHICLE_COST) {
+  if (currentBalance < osintCost) {
     return res.status(402).json({
-      error: `Insufficient OSINT tokens. Each lookup costs ${OSINT_VEHICLE_COST} tokens (your balance: ${currentBalance}). Contact an admin to receive tokens.`,
+      error: `Insufficient OSINT tokens. Each lookup costs ${osintCost} tokens (your balance: ${currentBalance}). Contact an admin to receive tokens.`,
       code: 'INSUFFICIENT_TOKENS',
-      requiredTokens: OSINT_VEHICLE_COST,
+      requiredTokens: osintCost,
       remainingTokens: currentBalance,
     });
   }
@@ -577,15 +669,16 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
       ? result.data.data.message
       : null;
 
-  // Atomically deduct 10 tokens ONLY after a successful lookup result
+  // Atomically deduct dynamic cost ONLY after a successful lookup result
   const chargeOutcome = await mutateDb((db) => {
+    const cost = getLiveSettings(db).osintVehicleCost;
     const target = db.users.find((u) => u.id === req.user.id);
-    if (!target) return { ok: false, remainingTokens: 0 };
+    if (!target) return { ok: false, remainingTokens: 0, cost };
     const latestBalance = normalizeTokens(target.osintTokens);
-    if (latestBalance < OSINT_VEHICLE_COST) {
-      return { ok: false, remainingTokens: latestBalance };
+    if (latestBalance < cost) {
+      return { ok: false, remainingTokens: latestBalance, cost };
     }
-    const remainingTokens = latestBalance - OSINT_VEHICLE_COST;
+    const remainingTokens = latestBalance - cost;
     target.osintTokens = remainingTokens;
     if (!Array.isArray(db.osintLogs)) db.osintLogs = [];
     db.osintLogs.push({
@@ -598,7 +691,7 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
       ownerName,
       status: 'success',
       httpStatus: 200,
-      tokensCharged: OSINT_VEHICLE_COST,
+      tokensCharged: cost,
       remainingTokens,
       cached: Boolean(result.cached),
       latencyMs: result.latencyMs ?? null,
@@ -610,16 +703,16 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
       action: 'osint.vehicle.lookup',
       targetType: 'osint',
       targetId: maskPlate(result.query),
-      summary: `Vehicle OSINT lookup (${maskPlate(result.query)}) · -${OSINT_VEHICLE_COST} tokens (bal: ${remainingTokens})`,
+      summary: `Vehicle OSINT lookup (${maskPlate(result.query)}) · -${cost} tokens (bal: ${remainingTokens})`,
     });
-    return { ok: true, remainingTokens };
+    return { ok: true, remainingTokens, cost };
   });
 
   if (!chargeOutcome.ok) {
     return res.status(402).json({
-      error: `Insufficient OSINT tokens. Each lookup costs ${OSINT_VEHICLE_COST} tokens (your balance: ${chargeOutcome.remainingTokens}).`,
+      error: `Insufficient OSINT tokens. Each lookup costs ${chargeOutcome.cost} tokens (your balance: ${chargeOutcome.remainingTokens}).`,
       code: 'INSUFFICIENT_TOKENS',
-      requiredTokens: OSINT_VEHICLE_COST,
+      requiredTokens: chargeOutcome.cost,
       remainingTokens: chargeOutcome.remainingTokens,
     });
   }
@@ -632,7 +725,7 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
     latencyMs: result.latencyMs ?? null,
     note: upstreamNote,
     data: result.data,
-    tokensCharged: OSINT_VEHICLE_COST,
+    tokensCharged: chargeOutcome.cost,
     remainingTokens: chargeOutcome.remainingTokens,
   });
 });
@@ -825,31 +918,75 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
   }
 
   const { salt, passwordHash } = hashPassword(parsed.data.password);
-  const user = {
-    id: randomId(),
-    name: parsed.data.name,
-    email,
-    passwordHash,
-    salt,
-    role: email === CONFIG.adminEmail ? 'admin' : 'user',
-    status: 'active',
-    osintTokens: SIGNUP_FREE_OSINT_TOKENS,
-    oauthProvider: null,
-    oauthId: null,
-    createdAt: new Date().toISOString(),
-  };
+  const incomingRef = String(parsed.data.ref || '').trim().toUpperCase();
+  const createdOutcome = await mutateDb((db) => {
+    const settings = getLiveSettings(db);
+    const referrer = incomingRef
+      ? db.users.find((u) => u.referralCode && u.referralCode.toUpperCase() === incomingRef)
+      : null;
+    const bonus = referrer ? settings.referralBonusTokens : 0;
+    const startingTokens = settings.freeSignupTokens + bonus;
+    const nowIso = new Date().toISOString();
 
-  await mutateDb((db) => {
-    db.users.push(user);
-    if (!db.carts[user.id]) db.carts[user.id] = [];
+    const newUser = {
+      id: randomId(),
+      name: parsed.data.name,
+      email,
+      passwordHash,
+      salt,
+      role: email === CONFIG.adminEmail ? 'admin' : 'user',
+      status: 'active',
+      osintTokens: startingTokens,
+      referralCode: generateReferralCode(db.users),
+      referredBy: referrer ? referrer.id : null,
+      referralsCount: 0,
+      oauthProvider: null,
+      oauthId: null,
+      createdAt: nowIso,
+    };
+
+    db.users.push(newUser);
+    if (!db.carts[newUser.id]) db.carts[newUser.id] = [];
+
+    if (referrer && bonus > 0) {
+      referrer.osintTokens = normalizeTokens(referrer.osintTokens) + bonus;
+      referrer.referralsCount = (referrer.referralsCount || 0) + 1;
+      if (!Array.isArray(db.notifications)) db.notifications = [];
+      db.notifications.push({
+        id: randomId(),
+        title: `Referral Bonus: +${bonus} OSINT Tokens`,
+        message: `${newUser.name} joined using your invite link. You earned +${bonus} tokens (balance: ${referrer.osintTokens}).`,
+        tone: 'success',
+        displayType: 'bell',
+        targetScope: 'user',
+        targetUserId: referrer.id,
+        targetUserEmail: referrer.email,
+        targetUserName: referrer.name,
+        ctaLabel: 'View Referrals',
+        ctaUrl: '/dashboard',
+        active: true,
+        expiresAt: null,
+        readBy: [],
+        dismissedBy: [],
+        createdBy: 'system',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
     appendAudit(db, {
-      actorEmail: user.email,
+      actorEmail: newUser.email,
       action: 'user.signup',
       targetType: 'user',
-      targetId: user.id,
-      summary: `New account created (${user.name}) · +${SIGNUP_FREE_OSINT_TOKENS} free OSINT tokens`,
+      targetId: newUser.id,
+      summary: referrer
+        ? `New account created (${newUser.name}) via referral ${referrer.referralCode} · +${startingTokens} tokens`
+        : `New account created (${newUser.name}) · +${startingTokens} free OSINT tokens`,
     });
+
+    return { user: newUser };
   });
+  const user = createdOutcome.user;
 
   await issueSession(req, res, user.id, parsed.data.remember);
   notifyDiscordSignup(user);
@@ -1352,14 +1489,14 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
 
   // Strictly resolve authoritative items & prices on server
   const orderItems = [];
-  let totalInr = 0;
+  let subtotalInr = 0;
   for (const input of lineInputs) {
     const resolved = resolveCatalogItem(input.productSlug, input.planId);
     if (!resolved) {
       return res.status(400).json({ error: `Invalid product/plan: ${input.productSlug}` });
     }
     const qty = Math.max(1, Math.min(20, Number.parseInt(input.quantity, 10) || 1));
-    totalInr += resolved.plan.priceInr * qty;
+    subtotalInr += resolved.plan.priceInr * qty;
     orderItems.push({
       productSlug: resolved.product.slug,
       productName: resolved.product.name,
@@ -1370,6 +1507,20 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
       unitPriceInr: resolved.plan.priceInr,
       quantity: qty,
     });
+  }
+
+  let appliedCouponCode = null;
+  let discountInr = 0;
+  let totalInr = subtotalInr;
+  const rawCouponCode = String(parsed.data.couponCode || '').trim();
+  if (rawCouponCode) {
+    const evalRes = evaluateCoupon(db, rawCouponCode, subtotalInr);
+    if (!evalRes.ok) {
+      return res.status(evalRes.status || 400).json({ error: evalRes.error, code: 'INVALID_COUPON' });
+    }
+    appliedCouponCode = evalRes.code;
+    discountInr = evalRes.discountInr;
+    totalInr = evalRes.finalTotalInr;
   }
 
   const orderId = randomId();
@@ -1395,7 +1546,9 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
         userId: req.user.id,
         userEmail: req.user.email,
         currency: parsed.data.currency,
-        subtotalInr: totalInr,
+        subtotalInr,
+        discountInr,
+        couponCode: appliedCouponCode,
         totalInr,
         status: 'pending',
         sourceMode: parsed.data.mode,
@@ -1410,6 +1563,10 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
 
       await mutateDb((s) => {
         s.orders.push(pendingOrder);
+        if (appliedCouponCode) {
+          const c = (s.coupons || []).find((x) => x.code === appliedCouponCode);
+          if (c) c.usedCount = (c.usedCount || 0) + 1;
+        }
       });
 
       return res.status(201).json({
@@ -1442,7 +1599,9 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
     userId: req.user.id,
     userEmail: req.user.email,
     currency: parsed.data.currency,
-    subtotalInr: totalInr,
+    subtotalInr,
+    discountInr,
+    couponCode: appliedCouponCode,
     totalInr,
     status: 'paid',
     sourceMode: parsed.data.mode,
@@ -1457,6 +1616,10 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
 
   await mutateDb((s) => {
     s.orders.push(completedOrder);
+    if (appliedCouponCode) {
+      const c = (s.coupons || []).find((x) => x.code === appliedCouponCode);
+      if (c) c.usedCount = (c.usedCount || 0) + 1;
+    }
     if (parsed.data.mode === 'cart') {
       s.carts[req.user.id] = [];
     }
@@ -1698,6 +1861,13 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 150);
   const notifications = buildAdminNotificationRows(db);
+  const coupons = [...(db.coupons || [])].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  const tickets = [...(db.tickets || [])].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  const siteSettings = getLiveSettings(db);
 
   return res.json({
     overview: buildOverviewData(db),
@@ -1708,7 +1878,401 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
     osintLogs,
     tokenRequests,
     notifications,
+    coupons,
+    tickets,
+    siteSettings,
   });
+});
+
+// ========================
+// COUPONS, TICKETS, REFERRALS & SITE SETTINGS API
+// ========================
+const couponValidateSchema = z.object({
+  code: z.string().trim().min(1).max(32),
+  subtotalInr: z.number().min(1).max(10000000),
+});
+
+const adminCouponCreateSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(3, 'Code must be at least 3 characters.')
+    .max(24, 'Code is too long.')
+    .regex(/^[A-Za-z0-9_-]+$/, 'Use letters, numbers, - or _ only.'),
+  type: z.enum(['percent', 'fixed']),
+  value: z.number().min(1).max(100000),
+  minOrderInr: z.number().min(0).max(1000000).optional().default(0),
+  maxUses: z.number().int().min(0).max(1000000).optional().default(0),
+  expiresInDays: z.number().min(0).max(3650).optional().nullable(),
+});
+
+const adminCouponPatchSchema = z.object({
+  active: z.boolean().optional(),
+  maxUses: z.number().int().min(0).max(1000000).optional(),
+  value: z.number().min(1).max(100000).optional(),
+});
+
+app.post('/api/coupons/validate', checkoutLimiter, (req, res) => {
+  const parsed = couponValidateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Enter a valid promo code and order amount.' });
+  }
+  const result = evaluateCoupon(readDb(), parsed.data.code, parsed.data.subtotalInr);
+  if (!result.ok) {
+    return res.status(result.status || 400).json({ error: result.error });
+  }
+  return res.json({
+    valid: true,
+    code: result.code,
+    type: result.type,
+    value: result.value,
+    discountInr: result.discountInr,
+    subtotalInr: result.subtotalInr,
+    finalTotalInr: result.finalTotalInr,
+  });
+});
+
+app.get('/api/admin/coupons', requireAuth, requireAdmin, (_req, res) => {
+  const coupons = [...(readDb().coupons || [])].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  return res.json({ coupons });
+});
+
+app.post('/api/admin/coupons', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminCouponCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid coupon data.' });
+  }
+  if (parsed.data.type === 'percent' && parsed.data.value > 95) {
+    return res.status(400).json({ error: 'Percent discount cannot exceed 95%.' });
+  }
+  const code = parsed.data.code.toUpperCase();
+  const outcome = await mutateDb((db) => {
+    if (!Array.isArray(db.coupons)) db.coupons = [];
+    if (db.coupons.some((c) => c.code === code)) {
+      return { error: `Promo code "${code}" already exists.`, status: 409 };
+    }
+    const now = new Date().toISOString();
+    const record = {
+      id: randomId(),
+      code,
+      type: parsed.data.type,
+      value: parsed.data.value,
+      minOrderInr: Math.round(parsed.data.minOrderInr || 0),
+      maxUses: parsed.data.maxUses || 0,
+      usedCount: 0,
+      active: true,
+      expiresAt:
+        parsed.data.expiresInDays && parsed.data.expiresInDays > 0
+          ? new Date(Date.now() + parsed.data.expiresInDays * 86400 * 1000).toISOString()
+          : null,
+      createdBy: req.user.email,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.coupons.push(record);
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.coupon.created',
+      targetType: 'coupon',
+      targetId: record.code,
+      summary: `Created coupon ${record.code} (${record.type === 'percent' ? `${record.value}%` : `₹${record.value}`} off)`,
+    });
+    return { coupon: record };
+  });
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  return res.status(201).json(outcome);
+});
+
+app.patch('/api/admin/coupons/:id', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminCouponPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid coupon update.' });
+  }
+  const outcome = await mutateDb((db) => {
+    const c = (db.coupons || []).find((x) => x.id === req.params.id);
+    if (!c) return { error: 'Coupon not found.', status: 404 };
+    if (typeof parsed.data.active === 'boolean') c.active = parsed.data.active;
+    if (typeof parsed.data.maxUses === 'number') c.maxUses = parsed.data.maxUses;
+    if (typeof parsed.data.value === 'number') {
+      c.value = c.type === 'percent' ? Math.min(95, parsed.data.value) : parsed.data.value;
+    }
+    c.updatedAt = new Date().toISOString();
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.coupon.updated',
+      targetType: 'coupon',
+      targetId: c.code,
+      summary: `Updated coupon ${c.code} (${c.active ? 'active' : 'paused'})`,
+    });
+    return { coupon: c };
+  });
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  return res.json(outcome);
+});
+
+app.delete('/api/admin/coupons/:id', requireAuth, requireAdmin, async (req, res) => {
+  const outcome = await mutateDb((db) => {
+    if (!Array.isArray(db.coupons)) db.coupons = [];
+    const idx = db.coupons.findIndex((x) => x.id === req.params.id);
+    if (idx === -1) return { error: 'Coupon not found.', status: 404 };
+    const [removed] = db.coupons.splice(idx, 1);
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.coupon.deleted',
+      targetType: 'coupon',
+      targetId: removed.code,
+      summary: `Deleted coupon ${removed.code}`,
+    });
+    return { ok: true };
+  });
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  return res.json({ ok: true });
+});
+
+// Tickets / Custom Quotes
+const ticketCreateSchema = z.object({
+  name: z.string().trim().min(2, 'Enter your name.').max(80),
+  email: z.string().trim().email('Enter a valid email address.').max(140),
+  category: z.enum(['project_quote', 'osint_inquiry', 'support', 'billing']).default('project_quote'),
+  subject: z.string().trim().min(3, 'Enter a short subject.').max(120),
+  message: z.string().trim().min(10, 'Tell us a bit more (min 10 characters).').max(2000),
+  budgetOrOrder: z.string().trim().max(100).optional().default(''),
+});
+
+const ticketPatchSchema = z.object({
+  status: z.enum(['open', 'replied', 'closed']).optional(),
+  adminReply: z.string().trim().max(2000).optional(),
+});
+
+const ticketLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many inquiries sent. Please wait a few minutes.' },
+});
+
+function notifyDiscordTicket(ticket) {
+  if (!hasDiscordWebhook()) return;
+  fetch(CONFIG.discordWebhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      embeds: [
+        {
+          title: `New Ticket · ${ticket.ticketNumber}`,
+          color: 0xef4444,
+          fields: [
+            { name: 'From', value: `${ticket.name} (${ticket.email})`, inline: true },
+            { name: 'Category', value: ticket.category.replace('_', ' '), inline: true },
+            { name: 'Subject', value: ticket.subject },
+            { name: 'Message', value: ticket.message.slice(0, 900) },
+          ],
+          timestamp: ticket.createdAt,
+        },
+      ],
+    }),
+  }).catch(() => {});
+}
+
+app.post('/api/tickets', ticketLimiter, async (req, res) => {
+  const parsed = ticketCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid inquiry.' });
+  }
+  const auth = getAuthenticatedSession(req);
+  const now = new Date().toISOString();
+  const ticketNumber = `AXT-${String(Date.now()).slice(-6)}`;
+  const record = {
+    id: randomId(),
+    ticketNumber,
+    userId: auth?.user?.id || null,
+    name: parsed.data.name,
+    email: parsed.data.email.toLowerCase(),
+    category: parsed.data.category,
+    subject: parsed.data.subject,
+    message: parsed.data.message,
+    budgetOrOrder: parsed.data.budgetOrOrder || '',
+    status: 'open',
+    adminReply: '',
+    repliedBy: null,
+    repliedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await mutateDb((db) => {
+    if (!Array.isArray(db.tickets)) db.tickets = [];
+    db.tickets.push(record);
+    appendAudit(db, {
+      actorEmail: record.email,
+      action: 'ticket.created',
+      targetType: 'ticket',
+      targetId: record.ticketNumber,
+      summary: `Ticket ${record.ticketNumber} (${record.category}): "${record.subject}"`,
+    });
+  });
+  notifyDiscordTicket(record);
+  return res.status(201).json({ ticket: record });
+});
+
+app.get('/api/tickets/mine', requireAuth, (req, res) => {
+  const tickets = [...(readDb().tickets || [])]
+    .filter((t) => t.userId === req.user.id || t.email === req.user.email)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 40);
+  return res.json({ tickets });
+});
+
+app.get('/api/admin/tickets', requireAuth, requireAdmin, (_req, res) => {
+  const tickets = [...(readDb().tickets || [])].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  return res.json({ tickets });
+});
+
+app.patch('/api/admin/tickets/:id', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = ticketPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid ticket update.' });
+  }
+  const outcome = await mutateDb((db) => {
+    const t = (db.tickets || []).find((x) => x.id === req.params.id);
+    if (!t) return { error: 'Ticket not found.', status: 404 };
+    const now = new Date().toISOString();
+    const replyChanged =
+      typeof parsed.data.adminReply === 'string' &&
+      parsed.data.adminReply.trim() &&
+      parsed.data.adminReply.trim() !== t.adminReply;
+
+    if (typeof parsed.data.adminReply === 'string') {
+      t.adminReply = parsed.data.adminReply.trim();
+      if (t.adminReply) {
+        t.repliedBy = req.user.email;
+        t.repliedAt = now;
+      }
+    }
+    if (parsed.data.status) {
+      t.status = parsed.data.status;
+    } else if (replyChanged && t.status === 'open') {
+      t.status = 'replied';
+    }
+    t.updatedAt = now;
+
+    // Auto-notify signed-in ticket owner when admin replies!
+    if (replyChanged) {
+      const targetUser = db.users.find(
+        (u) => (t.userId && u.id === t.userId) || u.email === t.email
+      );
+      if (targetUser) {
+        if (!Array.isArray(db.notifications)) db.notifications = [];
+        db.notifications.push({
+          id: randomId(),
+          title: `Reply on ${t.ticketNumber}: ${t.subject.slice(0, 60)}`,
+          message: t.adminReply.slice(0, 500),
+          tone: 'info',
+          displayType: 'bell',
+          targetScope: 'user',
+          targetUserId: targetUser.id,
+          targetUserEmail: targetUser.email,
+          targetUserName: targetUser.name,
+          ctaLabel: 'View Ticket',
+          ctaUrl: '/contact#my-tickets',
+          active: true,
+          expiresAt: null,
+          readBy: [],
+          dismissedBy: [],
+          createdBy: req.user.email,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.ticket.updated',
+      targetType: 'ticket',
+      targetId: t.ticketNumber,
+      summary: `Ticket ${t.ticketNumber} → ${t.status}${replyChanged ? ' (replied)' : ''}`,
+    });
+    return { ticket: t };
+  });
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  return res.json(outcome);
+});
+
+// Referrals
+app.get('/api/referrals/me', requireAuth, async (req, res) => {
+  let code = readDb().users.find((u) => u.id === req.user.id)?.referralCode || null;
+  if (!code) {
+    const resAssign = await mutateDb((db) => {
+      const u = db.users.find((x) => x.id === req.user.id);
+      if (!u) return null;
+      if (!u.referralCode) u.referralCode = generateReferralCode(db.users);
+      return u.referralCode;
+    });
+    code = resAssign;
+  }
+  const db = readDb();
+  const bonus = getLiveSettings(db).referralBonusTokens;
+  const referred = db.users
+    .filter((u) => u.referredBy === req.user.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 25)
+    .map((u) => ({
+      name: u.name,
+      maskedEmail: maskEmailAddress(u.email),
+      joinedAt: u.createdAt,
+    }));
+
+  return res.json({
+    referralCode: code || 'AX-NEW',
+    referralsCount: referred.length,
+    bonusPerReferral: bonus,
+    totalBonusEarned: referred.length * bonus,
+    referrals: referred,
+  });
+});
+
+// Site Settings (Maintenance Mode + Dynamic Token Economy)
+const adminSettingsPatchSchema = z.object({
+  maintenanceMode: z.boolean().optional(),
+  maintenanceMessage: z.string().trim().min(5).max(280).optional(),
+  freeSignupTokens: z.number().int().min(0).max(5000).optional(),
+  osintVehicleCost: z.number().int().min(1).max(1000).optional(),
+  referralBonusTokens: z.number().int().min(0).max(1000).optional(),
+});
+
+app.get('/api/admin/settings', requireAuth, requireAdmin, (_req, res) => {
+  return res.json({ settings: getLiveSettings(readDb()) });
+});
+
+app.patch('/api/admin/settings', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = adminSettingsPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings.' });
+  }
+  const outcome = await mutateDb((db) => {
+    const current = getLiveSettings(db);
+    const next = {
+      ...current,
+      ...parsed.data,
+      updatedBy: req.user.email,
+      updatedAt: new Date().toISOString(),
+    };
+    db.siteSettings = next;
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.settings.updated',
+      targetType: 'settings',
+      targetId: 'global',
+      summary: `Settings updated (maint: ${next.maintenanceMode ? 'ON' : 'OFF'}, signup: ${next.freeSignupTokens}tok, cost: ${next.osintVehicleCost}tok, ref: ${next.referralBonusTokens}tok)`,
+    });
+    return { settings: next };
+  });
+  return res.json(outcome);
 });
 
 // ========================

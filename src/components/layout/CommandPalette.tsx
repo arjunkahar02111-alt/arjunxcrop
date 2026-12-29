@@ -110,6 +110,7 @@ export function CommandPalette() {
       { id: 'pg-products', group: 'Pages', label: 'Solutions Catalog', hint: 'Browse all suites', icon: Sparkles, run: go('/products') },
       { id: 'pg-osint', group: 'Pages', label: 'OSINT Services', hint: 'Authorized research hub', icon: SearchCheck, run: go('/osint') },
       { id: 'pg-about', group: 'Pages', label: 'About ArjunXCorporation', hint: 'Story & mission', icon: Info, run: go('/about') },
+      { id: 'pg-changelog', group: 'Pages', label: 'Changelog & Releases', hint: 'Platform update history', icon: Sparkles, run: go('/changelog') },
       { id: 'pg-faq', group: 'Pages', label: 'FAQ', hint: 'Common questions', icon: HelpCircle, run: go('/faq') },
       { id: 'pg-contact', group: 'Pages', label: 'Contact & Channels', hint: 'Verified support handles', icon: Mail, run: go('/contact') },
       { id: 'pg-cart', group: 'Pages', label: 'Shopping Cart', hint: 'Review selected items', icon: ShoppingBag, run: go('/cart') },

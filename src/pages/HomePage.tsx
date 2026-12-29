@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -13,15 +13,26 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
-import { SITE_CONFIG, TESTIMONIALS, type TestimonialItem } from '../data/siteConfig';
+import { PRODUCTS, SITE_CONFIG, TESTIMONIALS, type TestimonialItem } from '../data/siteConfig';
 import { useStore } from '../context/StoreContext';
 import { HeroWordmark } from '../components/effects/HeroWordmark';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 import { BrandMarquee } from '../components/effects/BrandMarquee';
 import { MagneticButton } from '../components/effects/MagneticButton';
+import { SectionProgressRail } from '../components/effects/SectionProgressRail';
+import { AnimatedPrice } from '../components/effects/AnimatedPrice';
 import { GuaranteeShowcase } from '../components/ui/GuaranteeShowcase';
 import { WelcomeBackBar } from '../components/ui/WelcomeBackBar';
 import { setPageMeta } from '../utils/seo';
+
+const HOME_CHAPTERS = [
+  { id: 'hero', label: 'Hero' },
+  { id: 'showcase', label: 'Solutions' },
+  { id: 'reviews', label: 'Reviews' },
+  { id: 'guarantee', label: 'Guarantee' },
+  { id: 'osint', label: 'OSINT' },
+  { id: 'why-us', label: 'Why Us' },
+];
 
 function ReviewCard({ item }: { item: TestimonialItem }) {
   return (
@@ -51,10 +62,20 @@ function ReviewCard({ item }: { item: TestimonialItem }) {
 }
 
 export function HomePage() {
-  const { t, discordInfo } = useStore();
+  const { t, discordInfo, format } = useStore();
   const [phraseIndex, setPhraseIndex] = useState(0);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [cursorGlow, setCursorGlow] = useState({ x: 50, y: 40 });
+  const heroRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const mascotParallaxY = useTransform(heroScroll, [0, 1], [0, 56]);
+  const glowParallaxY = useTransform(heroScroll, [0, 1], [0, -40]);
+  const flagshipProducts = PRODUCTS.filter((p) =>
+    ['arjunx-core', 'ax-neural', 'apex-studio'].includes(p.slug)
+  );
 
   useEffect(() => {
     setPageMeta(
@@ -91,8 +112,12 @@ export function HomePage() {
 
   return (
     <div className="overflow-x-clip">
+      <SectionProgressRail chapters={HOME_CHAPTERS} />
+
       {/* 1. HERO SECTION */}
       <section
+        id="hero"
+        ref={heroRef}
         className="relative mx-auto flex min-h-screen max-w-6xl items-center px-5 pt-24 pb-24 sm:px-8 sm:pt-28 sm:pb-16 lg:pt-24"
         onPointerMove={(e) => {
           const x = (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 14;
@@ -222,18 +247,20 @@ export function HomePage() {
             className="relative flex items-center justify-center mix-blend-lighten"
           >
             {/* Ambient crimson radial halo behind warrior */}
-            <div
+            <motion.div
               className="pointer-events-none absolute h-[74%] w-[74%] rounded-full"
               style={{
+                y: glowParallaxY,
                 background:
                   'radial-gradient(circle, rgba(220,38,38,0.34) 0%, rgba(153,27,27,0.14) 44%, transparent 72%)',
                 filter: 'blur(36px)',
               }}
               aria-hidden="true"
             />
-            <div
+            <motion.div
               className="relative w-full max-w-[300px] transition-transform duration-300 ease-out sm:max-w-[420px] lg:max-w-[500px]"
               style={{
+                y: mascotParallaxY,
                 transform: `translate3d(${tilt.x}px, ${tilt.y}px, 0)`,
               }}
             >
@@ -260,13 +287,89 @@ export function HomePage() {
                     'radial-gradient(ellipse 62% 72% at 50% 48%, #000 46%, rgba(0,0,0,0.35) 68%, transparent 88%)',
                 }}
               />
-            </div>
+            </motion.div>
           </motion.div>
         </div>
       </section>
 
       {/* Architectural capability bar */}
       <BrandMarquee />
+
+      {/* 1b. FLAGSHIP SOLUTIONS SHOWCASE (Directly on Homepage) */}
+      <section id="showcase" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 pt-20 pb-8 sm:px-8">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <p className="font-mono text-[11px] font-semibold tracking-[0.28em] text-red-400 uppercase">
+              Flagship Catalog
+            </p>
+            <h2 className="font-display mt-2 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+              Built to deploy <span className="blaze-text-gradient">today</span>
+            </h2>
+          </div>
+          <Link
+            to="/products"
+            className="inline-flex w-fit items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:bg-red-500/14 hover:text-white"
+          >
+            View all {PRODUCTS.length} suites
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+          {flagshipProducts.map((product, i) => (
+            <motion.div
+              key={product.slug}
+              initial={{ opacity: 0.92, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 'some' }}
+              transition={{ duration: 0.4, delay: i * 0.06 }}
+            >
+              <Link to={`/products/${product.slug}`} className="group block h-full">
+                <SpotlightCard className="flex h-full flex-col overflow-hidden p-0">
+                  <div className="relative h-44 overflow-hidden border-b border-white/[0.07] bg-black">
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0204] via-transparent to-transparent"
+                      aria-hidden="true"
+                    />
+                    <span className="absolute top-3 left-3 rounded-full border border-white/15 bg-black/65 px-2.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wider text-zinc-100 uppercase backdrop-blur-md">
+                      {product.shortTag}
+                    </span>
+                  </div>
+                  <div className="flex flex-1 flex-col justify-between p-5">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-white transition group-hover:text-red-300">
+                        {product.name}
+                      </h3>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                        {product.description}
+                      </p>
+                    </div>
+                    <div className="mt-5 flex items-end justify-between border-t border-white/[0.07] pt-3.5">
+                      <div>
+                        <p className="font-mono text-[9.5px] tracking-[0.14em] text-zinc-500 uppercase">
+                          {t.startsFrom}
+                        </p>
+                        <p className="font-display text-xl font-extrabold text-white">
+                          <AnimatedPrice value={format(product.startsFromInr)} />
+                        </p>
+                      </div>
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-zinc-200 transition group-hover:border-red-400 group-hover:bg-red-500 group-hover:text-white">
+                        <ArrowUpRight className="h-4 w-4" />
+                      </span>
+                    </div>
+                  </div>
+                </SpotlightCard>
+              </Link>
+            </motion.div>
+          ))}
+        </div>
+      </section>
 
       {/* 2. CUSTOMER REVIEWS MARQUEE */}
       <section id="reviews" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">

@@ -5,6 +5,7 @@ import {
   Check,
   Coins,
   Copy,
+  Gift,
   History,
   KeyRound,
   Loader2,
@@ -20,6 +21,7 @@ import {
   type ApiAdminOverview,
   type ApiMemberOsintLog,
   type ApiOrder,
+  type ApiReferralSummary,
 } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
@@ -37,6 +39,7 @@ export function DashboardPage() {
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [osintLogs, setOsintLogs] = useState<ApiMemberOsintLog[]>([]);
   const [osintLogsLoading, setOsintLogsLoading] = useState(true);
+  const [referral, setReferral] = useState<ApiReferralSummary | null>(null);
   const [adminOverview, setAdminOverview] = useState<ApiAdminOverview | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -62,13 +65,15 @@ export function DashboardPage() {
     (async () => {
       setOrdersLoading(true);
       setOsintLogsLoading(true);
-      const [ordersRes, logsRes] = await Promise.allSettled([
+      const [ordersRes, logsRes, refRes] = await Promise.allSettled([
         api.orders.list(),
         api.osint.myLogs(),
+        api.referrals.me(),
       ]);
       if (active) {
         if (ordersRes.status === 'fulfilled') setOrders(ordersRes.value.orders);
         if (logsRes.status === 'fulfilled') setOsintLogs(logsRes.value.logs);
+        if (refRes.status === 'fulfilled') setReferral(refRes.value);
         setOrdersLoading(false);
         setOsintLogsLoading(false);
       }
@@ -445,8 +450,56 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Security / change password */}
-        <div className="lg:col-span-4">
+        {/* Security & Referral Program */}
+        <div className="space-y-6 lg:col-span-4">
+          {referral && (
+            <div className="blaze-glass rounded-2xl p-6">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/35 bg-red-500/14 text-red-400">
+                  <Gift className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="text-base font-bold text-white">Invite &amp; Earn Tokens</h2>
+                  <p className="text-[11px] text-zinc-400">
+                    +{referral.bonusPerReferral} OSINT tokens for you &amp; your friend
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-3 py-2">
+                <span className="truncate font-mono text-xs font-bold tracking-wider text-red-300">
+                  {referral.referralCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopy(
+                      `${window.location.origin}/signin?ref=${encodeURIComponent(referral.referralCode)}`
+                    )
+                  }
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/14 px-2.5 py-1 text-[10.5px] font-bold text-red-100 transition hover:bg-red-500/24 hover:text-white"
+                >
+                  <Copy className="h-3 w-3" /> Copy Link
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2.5 text-center">
+                <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5">
+                  <p className="font-mono text-[9.5px] text-zinc-500 uppercase">Joined</p>
+                  <p className="mt-0.5 font-display text-xl font-bold text-white tabular-nums">
+                    {referral.referralsCount}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5">
+                  <p className="font-mono text-[9.5px] text-zinc-500 uppercase">Earned</p>
+                  <p className="mt-0.5 font-display text-xl font-bold text-emerald-400 tabular-nums">
+                    +{referral.totalBonusEarned}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="blaze-glass sticky top-24 rounded-2xl p-6">
             <h2 className="text-base font-bold text-white">Security</h2>
             <p className="mt-1 text-xs text-zinc-400">

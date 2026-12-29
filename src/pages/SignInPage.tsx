@@ -79,11 +79,12 @@ export function SignInPage() {
   const redirectTo = safeRedirect(searchParams.get('redirect'));
   const resetToken = searchParams.get('reset');
   const oauthError = searchParams.get('error');
+  const referralCode = (searchParams.get('ref') || '').trim().toUpperCase().slice(0, 24);
 
   const { login, signup, isAuthenticated, appConfig } = useAuth();
   const { showToast } = useToast();
 
-  const [mode, setMode] = useState<AuthMode>(resetToken ? 'reset' : 'signin');
+  const [mode, setMode] = useState<AuthMode>(resetToken ? 'reset' : referralCode ? 'signup' : 'signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -140,9 +141,10 @@ export function SignInPage() {
         });
         navigate(redirectTo, { replace: true });
       } else if (mode === 'signup') {
-        const user = await signup(name, email, password, remember);
+        const user = await signup(name, email, password, remember, referralCode || undefined);
+        const totalStart = (appConfig.freeSignupTokens ?? 10) + (referralCode ? appConfig.referralBonusTokens ?? 10 : 0);
         showToast({
-          title: 'Account created',
+          title: referralCode ? `Account created · +${totalStart} tokens` : 'Account created',
           description: `Signed in as ${user.email}. Checkout is now unlocked.`,
           variant: 'success',
         });

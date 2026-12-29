@@ -32,6 +32,8 @@ import {
   type ApiVehicleOsintResponse,
 } from '../../lib/api';
 import { BuyTokensModal } from './BuyTokensModal';
+import { SampleDossierPreview } from './SampleDossierPreview';
+import { RadarScanOverlay } from '../effects/RadarScanOverlay';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -894,27 +896,27 @@ export function VehicleOsintConsole() {
           </label>
         </form>
 
-        {/* Multi-stage animated scan indicator */}
+        {/* Concentric radar sweep animated scan indicator */}
         <AnimatePresence>
           {loading && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="overflow-hidden pt-6"
+              className="overflow-hidden"
             >
-              <div className="corp-laser-line h-1 w-full rounded-full" />
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tracking-[0.12em] text-zinc-400 uppercase">
-                <span className="inline-flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />
-                  {SCAN_STAGES[scanStageIdx]} ·{' '}
-                  <span className="text-white">{formatPlateDisplay(normalizedPlate)}</span>
-                </span>
-                <span className="text-red-400">Encrypted Proxy</span>
-              </div>
+              <RadarScanOverlay
+                plate={formatPlateDisplay(normalizedPlate)}
+                stageLabel={SCAN_STAGES[scanStageIdx]}
+              />
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Sample redacted output preview for guests so they see quality before signup */}
+        {!isAuthenticated && !result && !loading && (
+          <SampleDossierPreview freeSignupTokens={freeSignupTokens} />
+        )}
 
         {/* Error banner */}
         <AnimatePresence>

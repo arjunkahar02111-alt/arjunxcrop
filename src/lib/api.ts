@@ -15,6 +15,16 @@ export interface ApiAuthStats {
   cartCount: number;
 }
 
+export interface ApiSiteSettings {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  freeSignupTokens: number;
+  osintVehicleCost: number;
+  referralBonusTokens: number;
+  updatedBy?: string;
+  updatedAt?: string | null;
+}
+
 export interface ApiAppConfig {
   paymentsMode: 'razorpay' | 'sandbox';
   razorpayKeyId: string | null;
@@ -25,6 +35,64 @@ export interface ApiAppConfig {
   vehicleOsintEnabled?: boolean;
   osintVehicleCost?: number;
   freeSignupTokens?: number;
+  referralBonusTokens?: number;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
+}
+
+export interface ApiCoupon {
+  id: string;
+  code: string;
+  type: 'percent' | 'fixed';
+  value: number;
+  minOrderInr: number;
+  maxUses: number;
+  usedCount: number;
+  active: boolean;
+  expiresAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiCouponValidation {
+  valid: boolean;
+  code: string;
+  type: 'percent' | 'fixed';
+  value: number;
+  discountInr: number;
+  subtotalInr: number;
+  finalTotalInr: number;
+}
+
+export interface ApiTicket {
+  id: string;
+  ticketNumber: string;
+  userId: string | null;
+  name: string;
+  email: string;
+  category: 'project_quote' | 'osint_inquiry' | 'support' | 'billing';
+  subject: string;
+  message: string;
+  budgetOrOrder: string;
+  status: 'open' | 'replied' | 'closed';
+  adminReply: string;
+  repliedBy: string | null;
+  repliedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiReferralSummary {
+  referralCode: string;
+  referralsCount: number;
+  bonusPerReferral: number;
+  totalBonusEarned: number;
+  referrals: Array<{
+    name: string;
+    maskedEmail: string;
+    joinedAt: string;
+  }>;
 }
 
 export interface ApiTokenRequest {
@@ -323,6 +391,31 @@ export const api = {
   getConfig: () => request<ApiAppConfig>('/api/config'),
   getDiscordCommunity: () => request<ApiDiscordCommunity>('/api/community/discord'),
   getFxRates: () => request<ApiFxRates>('/api/rates'),
+  coupons: {
+    validate: (payload: { code: string; subtotalInr: number }) =>
+      request<ApiCouponValidation>('/api/coupons/validate', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+  },
+  tickets: {
+    create: (payload: {
+      name: string;
+      email: string;
+      category: ApiTicket['category'];
+      subject: string;
+      message: string;
+      budgetOrOrder?: string;
+    }) =>
+      request<{ ticket: ApiTicket }>('/api/tickets', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    mine: () => request<{ tickets: ApiTicket[] }>('/api/tickets/mine'),
+  },
+  referrals: {
+    me: () => request<ApiReferralSummary>('/api/referrals/me'),
+  },
   notifications: {
     active: () =>
       request<{ items: ApiNotificationItem[]; unreadCount: number }>('/api/notifications/active'),
@@ -369,7 +462,7 @@ export const api = {
         '/api/auth/session'
       ),
     me: () => request<{ user: ApiUser; stats: ApiAuthStats }>('/api/auth/me'),
-    signup: (payload: { name: string; email: string; password: string; remember?: boolean }) =>
+    signup: (payload: { name: string; email: string; password: string; remember?: boolean; ref?: string }) =>
       request<{ user: ApiUser }>('/api/auth/signup', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -421,8 +514,8 @@ export const api = {
     list: () => request<{ orders: ApiOrder[] }>('/api/orders'),
     checkout: (
       payload:
-        | { mode: 'cart'; currency?: string }
-        | { mode: 'single'; productSlug: string; planId: string; quantity?: number; currency?: string }
+        | { mode: 'cart'; currency?: string; couponCode?: string }
+        | { mode: 'single'; productSlug: string; planId: string; quantity?: number; currency?: string; couponCode?: string }
     ) =>
       request<ApiCheckoutResponse>('/api/orders/checkout', {
         method: 'POST',
@@ -451,7 +544,44 @@ export const api = {
         osintLogs?: ApiAdminOsintLog[];
         tokenRequests?: ApiTokenRequest[];
         notifications?: ApiAdminNotificationRow[];
+        coupons?: ApiCoupon[];
+        tickets?: ApiTicket[];
+        siteSettings?: ApiSiteSettings;
       }>('/api/admin/bootstrap'),
+    coupons: () => request<{ coupons: ApiCoupon[] }>('/api/admin/coupons'),
+    createCoupon: (payload: {
+      code: string;
+      type: 'percent' | 'fixed';
+      value: number;
+      minOrderInr?: number;
+      maxUses?: number;
+      expiresInDays?: number | null;
+    }) =>
+      request<{ coupon: ApiCoupon }>('/api/admin/coupons', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    updateCoupon: (id: string, payload: { active?: boolean; maxUses?: number; value?: number }) =>
+      request<{ coupon: ApiCoupon }>(`/api/admin/coupons/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    deleteCoupon: (id: string) =>
+      request<{ ok: boolean }>(`/api/admin/coupons/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    tickets: () => request<{ tickets: ApiTicket[] }>('/api/admin/tickets'),
+    updateTicket: (id: string, payload: { status?: ApiTicket['status']; adminReply?: string }) =>
+      request<{ ticket: ApiTicket }>(`/api/admin/tickets/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    settings: () => request<{ settings: ApiSiteSettings }>('/api/admin/settings'),
+    updateSettings: (payload: Partial<ApiSiteSettings>) =>
+      request<{ settings: ApiSiteSettings }>('/api/admin/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
     notifications: () =>
       request<{ notifications: ApiAdminNotificationRow[] }>('/api/admin/notifications'),
     createNotification: (payload: {

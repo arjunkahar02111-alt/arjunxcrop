@@ -47,6 +47,9 @@ const LegalDocumentPage = lazy(() =>
 const NotFoundPage = lazy(() =>
   import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 );
+const ChangelogPage = lazy(() =>
+  import('./pages/ChangelogPage').then((m) => ({ default: m.ChangelogPage }))
+);
 
 function RouteFallback() {
   return (
@@ -79,6 +82,7 @@ export function App() {
                         <Route path="/dashboard" element={<DashboardPage />} />
                         <Route path="/admin" element={<AdminPage />} />
                         <Route path="/osint" element={<OsintPage />} />
+                        <Route path="/changelog" element={<ChangelogPage />} />
                         <Route path="/osint-terms" element={<LegalDocumentPage docKey="osint-terms" />} />
                         <Route path="/osint-docs" element={<LegalDocumentPage docKey="osint-docs" />} />
                         <Route path="/terms" element={<LegalDocumentPage docKey="terms" />} />

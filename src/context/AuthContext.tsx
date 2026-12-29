@@ -9,7 +9,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   refreshAuth: () => Promise<ApiUser | null>;
   login: (email: string, password: string, remember?: boolean) => Promise<ApiUser>;
-  signup: (name: string, email: string, password: string, remember?: boolean) => Promise<ApiUser>;
+  signup: (name: string, email: string, password: string, remember?: boolean, ref?: string) => Promise<ApiUser>;
   logout: () => Promise<void>;
 }
 
@@ -30,6 +30,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refreshAuth = useCallback(async () => {
+    try {
+      const cfg = await api.getConfig();
+      setAppConfig(cfg);
+    } catch {
+      // keep last known config
+    }
     try {
       const data = await api.auth.session();
       if (data.authenticated && data.user) {
@@ -82,8 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signup = useCallback(
-    async (name: string, email: string, password: string, remember = true) => {
-      const res = await api.auth.signup({ name, email, password, remember });
+    async (name: string, email: string, password: string, remember = true, ref?: string) => {
+      const res = await api.auth.signup({ name, email, password, remember, ref });
       setUser(res.user);
       await refreshAuth();
       return res.user;

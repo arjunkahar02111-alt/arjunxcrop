@@ -16,6 +16,7 @@ export function Footer() {
       heading: 'Company',
       links: [
         { label: 'About Us', to: '/about' },
+        { label: 'Changelog', to: '/changelog' },
         { label: 'Contact Us', to: '/contact' },
         { label: 'Reviews', to: '/#reviews' },
       ],

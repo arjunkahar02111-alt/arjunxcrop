@@ -15,12 +15,15 @@ import {
   Loader2,
   Megaphone,
   MessageSquarePlus,
+  MessageSquareText,
   Package,
   RefreshCw,
   Search,
   SearchCheck,
   Shield,
   ShieldAlert,
+  SlidersHorizontal,
+  Tag,
   TrendingUp,
   Users,
   X,
@@ -37,6 +40,9 @@ import {
   type ApiAdminOverview,
   type ApiAdminUserRow,
   type ApiAuditLog,
+  type ApiCoupon,
+  type ApiSiteSettings,
+  type ApiTicket,
   type ApiTokenRequest,
 } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -44,10 +50,23 @@ import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 import { AdminBroadcastsTab } from '../components/admin/AdminBroadcastsTab';
+import { AdminCouponsTab } from '../components/admin/AdminCouponsTab';
+import { AdminTicketsTab } from '../components/admin/AdminTicketsTab';
+import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { usePageScrollLock } from '../utils/scrollLock';
 import { cn } from '../utils/format';
 
-type AdminTab = 'overview' | 'users' | 'orders' | 'licenses' | 'osint' | 'broadcasts' | 'audit';
+type AdminTab =
+  | 'overview'
+  | 'users'
+  | 'orders'
+  | 'licenses'
+  | 'osint'
+  | 'broadcasts'
+  | 'coupons'
+  | 'tickets'
+  | 'settings'
+  | 'audit';
 
 const ORDER_STATUS_STYLES: Record<string, string> = {
   paid: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35',
@@ -76,6 +95,16 @@ export function AdminPage() {
   const [osintLogs, setOsintLogs] = useState<ApiAdminOsintLog[]>([]);
   const [tokenRequests, setTokenRequests] = useState<ApiTokenRequest[]>([]);
   const [notifications, setNotifications] = useState<ApiAdminNotificationRow[]>([]);
+  const [coupons, setCoupons] = useState<ApiCoupon[]>([]);
+  const [tickets, setTickets] = useState<ApiTicket[]>([]);
+  const [siteSettings, setSiteSettings] = useState<ApiSiteSettings>({
+    maintenanceMode: false,
+    maintenanceMessage:
+      'We are deploying a scheduled upgrade to improve speed and reliability. Back online shortly.',
+    freeSignupTokens: 10,
+    osintVehicleCost: 10,
+    referralBonusTokens: 10,
+  });
   const [broadcastPresetUserId, setBroadcastPresetUserId] = useState<string | null>(null);
   const [osintHealth, setOsintHealth] = useState<ApiAdminOsintHealth | null>(null);
   const [checkingOsintHealth, setCheckingOsintHealth] = useState(false);
@@ -126,6 +155,9 @@ export function AdminPage() {
       setOsintLogs(data.osintLogs || []);
       setTokenRequests(data.tokenRequests || []);
       setNotifications(data.notifications || []);
+      setCoupons(data.coupons || []);
+      setTickets(data.tickets || []);
+      if (data.siteSettings) setSiteSettings(data.siteSettings);
       setLastUpdatedAt(new Date());
       setInitialLoaded(true);
     } catch (err) {
@@ -451,6 +483,14 @@ export function AdminPage() {
         (n) => n.active && (!n.expiresAt || new Date(n.expiresAt).getTime() > Date.now())
       ).length,
     },
+    { id: 'coupons', label: 'Coupons', icon: Tag, count: coupons.filter((c) => c.active).length },
+    {
+      id: 'tickets',
+      label: 'Tickets',
+      icon: MessageSquareText,
+      count: tickets.filter((t) => t.status === 'open').length,
+    },
+    { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
     { id: 'audit', label: 'Audit Log', icon: Activity, count: auditLogs.length },
   ];
 
@@ -1430,6 +1470,13 @@ export function AdminPage() {
             onPresetConsumed={() => setBroadcastPresetUserId(null)}
             onRefreshAll={loadAll}
           />
+        )}
+
+        {/* 5c. COUPONS, TICKETS & SITE SETTINGS */}
+        {tab === 'coupons' && <AdminCouponsTab coupons={coupons} setCoupons={setCoupons} />}
+        {tab === 'tickets' && <AdminTicketsTab tickets={tickets} setTickets={setTickets} />}
+        {tab === 'settings' && (
+          <AdminSettingsTab settings={siteSettings} setSettings={setSiteSettings} />
         )}
 
         {/* 6. AUDIT LOG */}

@@ -5,8 +5,19 @@ import { CONFIG, hasMongoDb } from './config.js';
 
 const DB_FILE = path.join(CONFIG.dataDir, 'arjunx-db.json');
 
+export const DEFAULT_SITE_SETTINGS = {
+  maintenanceMode: false,
+  maintenanceMessage:
+    'We are deploying a scheduled upgrade to improve speed and reliability. Back online shortly.',
+  freeSignupTokens: 10,
+  osintVehicleCost: 10,
+  referralBonusTokens: 10,
+  updatedBy: 'system',
+  updatedAt: null,
+};
+
 const EMPTY_STATE = {
-  version: 5,
+  version: 6,
   users: [],
   sessions: [],
   revokedSessionIds: [],
@@ -17,6 +28,9 @@ const EMPTY_STATE = {
   osintLogs: [],
   tokenRequests: [],
   notifications: [],
+  coupons: [],
+  tickets: [],
+  siteSettings: structuredClone(DEFAULT_SITE_SETTINGS),
 };
 
 let state = structuredClone(EMPTY_STATE);
@@ -62,6 +76,9 @@ async function getMongoDb() {
         db.collection('notifications').createIndex({ createdAt: -1 }).catch(() => {}),
         db.collection('notifications').createIndex({ active: 1 }).catch(() => {}),
         db.collection('notifications').createIndex({ targetUserId: 1 }).catch(() => {}),
+        db.collection('coupons').createIndex({ code: 1 }, { unique: true }).catch(() => {}),
+        db.collection('tickets').createIndex({ createdAt: -1 }).catch(() => {}),
+        db.collection('tickets').createIndex({ userId: 1 }).catch(() => {}),
       ]);
       return db;
     });
@@ -74,7 +91,7 @@ async function getMongoDb() {
 
 async function loadFromMongo() {
   const db = await getMongoDb();
-  const [users, sessions, revoked, carts, orders, resets, auditLogs, osintLogs, tokenRequests, notifications] = await Promise.all([
+  const [users, sessions, revoked, carts, orders, resets, auditLogs, osintLogs, tokenRequests, notifications, coupons, tickets, settingsDoc] = await Promise.all([
     db.collection('users').find({}).toArray(),
     db.collection('sessions').find({}).toArray(),
     db.collection('revoked_sessions').find({}).toArray(),
@@ -85,6 +102,9 @@ async function loadFromMongo() {
     db.collection('osint_logs').find({}).sort({ createdAt: -1 }).limit(500).toArray(),
     db.collection('token_requests').find({}).sort({ createdAt: -1 }).limit(300).toArray(),
     db.collection('notifications').find({}).sort({ createdAt: -1 }).limit(250).toArray(),
+    db.collection('coupons').find({}).toArray(),
+    db.collection('tickets').find({}).sort({ createdAt: -1 }).limit(300).toArray(),
+    db.collection('site_settings').findOne({ _id: 'global' }),
   ]);
 
   const cartsMap = {};
@@ -93,7 +113,7 @@ async function loadFromMongo() {
   }
 
   state = {
-    version: 5,
+    version: 6,
     users: users.map(stripMongoId),
     sessions: sessions.map(stripMongoId),
     revokedSessionIds: revoked.map((r) => String(r._id)),
@@ -104,6 +124,11 @@ async function loadFromMongo() {
     osintLogs: osintLogs.map(stripMongoId).reverse(),
     tokenRequests: tokenRequests.map(stripMongoId).reverse(),
     notifications: notifications.map(stripMongoId).reverse(),
+    coupons: coupons.map(stripMongoId),
+    tickets: tickets.map(stripMongoId).reverse(),
+    siteSettings: settingsDoc
+      ? { ...structuredClone(DEFAULT_SITE_SETTINGS), ...stripMongoId(settingsDoc) }
+      : structuredClone(DEFAULT_SITE_SETTINGS),
   };
   mongoReady = true;
   mongoLastSyncAt = Date.now();
@@ -123,6 +148,8 @@ function snapshotIds(s) {
     osintLogs: new Set((s.osintLogs || []).map((l) => l.id)),
     tokenRequests: new Set((s.tokenRequests || []).map((tr) => tr.id)),
     notifications: new Set((s.notifications || []).map((n) => n.id)),
+    coupons: new Set((s.coupons || []).map((c) => c.id)),
+    tickets: new Set((s.tickets || []).map((t) => t.id)),
   };
 }
 
@@ -190,6 +217,23 @@ async function flushDiffToMongo(prevIds) {
       prevIds.notifications,
       (n) => n.id
     ),
+    syncArrayDiff(
+      db.collection('coupons'),
+      state.coupons || [],
+      prevIds.coupons,
+      (c) => c.id
+    ),
+    syncArrayDiff(
+      db.collection('tickets'),
+      state.tickets || [],
+      prevIds.tickets,
+      (t) => t.id
+    ),
+    db.collection('site_settings').replaceOne(
+      { _id: 'global' },
+      { _id: 'global', ...state.siteSettings },
+      { upsert: true }
+    ),
   ];
   await Promise.all(tasks);
   mongoLastSyncAt = Date.now();
@@ -216,7 +260,7 @@ export async function initDb() {
     const raw = await fs.readFile(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     state = {
-      version: 5,
+      version: 6,
       users: Array.isArray(parsed.users) ? parsed.users : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       revokedSessionIds: Array.isArray(parsed.revokedSessionIds) ? parsed.revokedSessionIds : [],
@@ -227,6 +271,12 @@ export async function initDb() {
       osintLogs: Array.isArray(parsed.osintLogs) ? parsed.osintLogs : [],
       tokenRequests: Array.isArray(parsed.tokenRequests) ? parsed.tokenRequests : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      coupons: Array.isArray(parsed.coupons) ? parsed.coupons : [],
+      tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
+      siteSettings:
+        parsed.siteSettings && typeof parsed.siteSettings === 'object'
+          ? { ...structuredClone(DEFAULT_SITE_SETTINGS), ...parsed.siteSettings }
+          : structuredClone(DEFAULT_SITE_SETTINGS),
     };
   } catch (err) {
     if (err && err.code !== 'ENOENT') {
@@ -285,6 +335,18 @@ function pruneExpired() {
   }
   if (s.notifications.length > 250) {
     s.notifications = s.notifications.slice(-250);
+  }
+  if (!Array.isArray(s.coupons)) {
+    s.coupons = [];
+  }
+  if (!Array.isArray(s.tickets)) {
+    s.tickets = [];
+  }
+  if (s.tickets.length > 300) {
+    s.tickets = s.tickets.slice(-300);
+  }
+  if (!s.siteSettings || typeof s.siteSettings !== 'object') {
+    s.siteSettings = structuredClone(DEFAULT_SITE_SETTINGS);
   }
 }
 
