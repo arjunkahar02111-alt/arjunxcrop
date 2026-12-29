@@ -792,7 +792,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: 'Refunds',
     question: 'What is the refund policy?',
     answer:
-      'Because digital licenses and source packages are delivered instantaneously, completed orders are generally non-refundable once accessed. Billing errors are always resolved under our Terms of Service.',
+      'Every confirmed digital order is covered by our On-Time Delivery Money-Back Guarantee: if your order is not delivered within its stated window, open a ticket or contact us with your order ID for a full refund. Billing errors are always resolved promptly under our Terms of Service (Section 05).',
   },
 ];
 

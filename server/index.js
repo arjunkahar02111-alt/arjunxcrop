@@ -1197,6 +1197,8 @@ async function upsertOauthUser({ provider, providerId, email, name }) {
       (u) => (u.oauthProvider === provider && u.oauthId === providerId) || u.email === normalizedEmail
     );
     if (!user) {
+      const settings = getLiveSettings(db);
+      const startTokens = settings.freeSignupTokens;
       user = {
         id: randomId(),
         name: name || normalizedEmail.split('@')[0],
@@ -1205,7 +1207,10 @@ async function upsertOauthUser({ provider, providerId, email, name }) {
         salt: null,
         role: normalizedEmail === CONFIG.adminEmail ? 'admin' : 'user',
         status: 'active',
-        osintTokens: SIGNUP_FREE_OSINT_TOKENS,
+        osintTokens: startTokens,
+        referralCode: generateReferralCode(db.users),
+        referredBy: null,
+        referralsCount: 0,
         oauthProvider: provider,
         oauthId: providerId,
         createdAt: new Date().toISOString(),
@@ -1217,7 +1222,7 @@ async function upsertOauthUser({ provider, providerId, email, name }) {
         action: 'user.signup',
         targetType: 'user',
         targetId: user.id,
-        summary: `New ${provider} account created (${user.name}) · +${SIGNUP_FREE_OSINT_TOKENS} free OSINT tokens`,
+        summary: `New ${provider} account created (${user.name}) · +${startTokens} free OSINT tokens`,
       });
     } else if (!user.oauthProvider) {
       user.oauthProvider = provider;
@@ -1561,13 +1566,20 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
         paidAt: null,
       };
 
-      await mutateDb((s) => {
-        s.orders.push(pendingOrder);
+      const couponOutcome = await mutateDb((s) => {
         if (appliedCouponCode) {
-          const c = (s.coupons || []).find((x) => x.code === appliedCouponCode);
-          if (c) c.usedCount = (c.usedCount || 0) + 1;
+          const recheck = evaluateCoupon(s, appliedCouponCode, subtotalInr);
+          if (!recheck.ok) {
+            return { error: recheck.error, status: recheck.status || 400 };
+          }
+          recheck.coupon.usedCount = (recheck.coupon.usedCount || 0) + 1;
         }
+        s.orders.push(pendingOrder);
+        return { ok: true };
       });
+      if (couponOutcome.error) {
+        return res.status(couponOutcome.status || 400).json({ error: couponOutcome.error, code: 'INVALID_COUPON' });
+      }
 
       return res.status(201).json({
         mode: 'razorpay',
@@ -1614,16 +1626,23 @@ app.post('/api/orders/checkout', checkoutLimiter, requireAuth, async (req, res) 
     paidAt: nowIso,
   };
 
-  await mutateDb((s) => {
-    s.orders.push(completedOrder);
+  const sandboxOutcome = await mutateDb((s) => {
     if (appliedCouponCode) {
-      const c = (s.coupons || []).find((x) => x.code === appliedCouponCode);
-      if (c) c.usedCount = (c.usedCount || 0) + 1;
+      const recheck = evaluateCoupon(s, appliedCouponCode, subtotalInr);
+      if (!recheck.ok) {
+        return { error: recheck.error, status: recheck.status || 400 };
+      }
+      recheck.coupon.usedCount = (recheck.coupon.usedCount || 0) + 1;
     }
+    s.orders.push(completedOrder);
     if (parsed.data.mode === 'cart') {
       s.carts[req.user.id] = [];
     }
+    return { ok: true };
   });
+  if (sandboxOutcome.error) {
+    return res.status(sandboxOutcome.status || 400).json({ error: sandboxOutcome.error, code: 'INVALID_COUPON' });
+  }
 
   await sendOrderReceiptEmail({ to: req.user.email, name: req.user.name, order: completedOrder }).catch(
     (err) => console.error('[mail:receipt]', err.message)

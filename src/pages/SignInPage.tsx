@@ -186,8 +186,8 @@ export function SignInPage() {
   const perks = [
     {
       icon: KeyRound,
-      title: '10 Free OSINT Tokens',
-      desc: 'Every new account starts with 10 free tokens for Vehicle OSINT.',
+      title: `${appConfig.freeSignupTokens ?? 10} Free OSINT Tokens`,
+      desc: `Every new account starts with ${appConfig.freeSignupTokens ?? 10} free tokens for Vehicle OSINT.`,
     },
     {
       icon: ShoppingBag,
@@ -378,6 +378,20 @@ export function SignInPage() {
                     </p>
                   </motion.div>
                 </AnimatePresence>
+
+                {referralCode && mode === 'signup' && (
+                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+                    <KeyRound className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <span>
+                      Invite code <strong className="font-mono text-white">{referralCode}</strong>{' '}
+                      applied — you&apos;ll earn{' '}
+                      <strong className="font-mono text-white">
+                        +{(appConfig.freeSignupTokens ?? 10) + (appConfig.referralBonusTokens ?? 10)}
+                      </strong>{' '}
+                      total OSINT tokens on signup.
+                    </span>
+                  </div>
+                )}
 
                 {error && (
                   <motion.div

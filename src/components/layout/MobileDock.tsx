@@ -27,7 +27,7 @@ export function MobileDock() {
     <div
       role="toolbar"
       aria-label="Mobile navigation dock"
-      className="mobile-dock-root fixed inset-x-0 bottom-4 z-[380] flex justify-center px-4 transition-[opacity,transform] duration-300 md:hidden"
+      className="mobile-dock-root fixed inset-x-0 bottom-4 z-[380] flex justify-center px-4 transition-[opacity,transform] duration-300 lg:hidden"
     >
       <div className="navbar-pill flex items-center gap-1.5 rounded-full px-2.5 py-2">
         {items.map((item) => {

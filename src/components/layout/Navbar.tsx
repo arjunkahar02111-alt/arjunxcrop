@@ -73,7 +73,7 @@ export function Navbar() {
       }}
     >
       <div
-        className="navbar-pill relative flex w-full items-center justify-between px-4 py-2.5 backdrop-blur-2xl sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]"
+        className="navbar-pill relative flex w-full items-center justify-between px-4 py-2.5 backdrop-blur-2xl sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]"
         style={{
           maxWidth,
           borderRadius: `${radius}px`,
@@ -99,7 +99,7 @@ export function Navbar() {
         </div>
 
         {/* Center navigation links (desktop) */}
-        <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
           {navItems.map((item) => {
             const active = item.match(pathname);
             return (
@@ -168,7 +168,7 @@ export function Navbar() {
           <Link
             to={isAuthenticated ? '/dashboard' : '/signin'}
             className={cn(
-              'hidden h-9 min-w-9 items-center justify-center rounded-full border text-xs font-bold transition md:inline-flex',
+              'hidden h-9 min-w-9 items-center justify-center rounded-full border text-xs font-bold transition lg:inline-flex',
               isAuthenticated
                 ? 'border-red-500/50 bg-red-500/18 px-2.5 text-white shadow-[0_0_16px_-6px_rgba(239,68,68,0.8)] hover:bg-red-500/28'
                 : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:border-red-500/40 hover:bg-red-500/12 hover:text-white'

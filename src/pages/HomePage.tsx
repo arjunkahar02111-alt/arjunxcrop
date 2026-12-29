@@ -385,8 +385,9 @@ export function HomePage() {
             Trusted by <span className="blaze-text-gradient">builders</span> worldwide
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-sm text-zinc-400 sm:text-base">
-            Backed by 12,400+ active users — see what creators and teams say about{' '}
-            {SITE_CONFIG.brandFull}.
+            {discordInfo?.memberCount != null
+              ? `Backed by ${discordInfo.memberCount.toLocaleString('en-IN')} Discord community members — see what creators and teams say about ${SITE_CONFIG.brandFull}.`
+              : `Real feedback from creators, developers, and teams using ${SITE_CONFIG.brandFull}.`}
           </p>
         </motion.div>
 
