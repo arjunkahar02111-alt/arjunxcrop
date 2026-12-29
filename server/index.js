@@ -100,7 +100,8 @@ app.use('/api', async (req, res, next) => {
       force:
         req.path.startsWith('/admin') ||
         req.path.startsWith('/osint') ||
-        req.path === '/auth/me',
+        req.path === '/auth/me' ||
+        req.path === '/auth/session',
     });
     return next();
   } catch (err) {
@@ -673,23 +674,36 @@ app.post('/api/auth/logout', async (req, res) => {
   return res.json({ ok: true });
 });
 
-app.get('/api/auth/me', requireAuth, (req, res) => {
+function buildAuthPayload(user) {
   const db = readDb();
-  const userOrders = db.orders.filter((o) => o.userId === req.user.id);
+  const userOrders = db.orders.filter((o) => o.userId === user.id);
   const activeLicenses = userOrders
     .filter((o) => o.status === 'paid')
     .reduce((sum, o) => sum + (o.licenses?.length || 0), 0);
-  const cart = enrichCart(db.carts[req.user.id] || []);
+  const cart = enrichCart(db.carts[user.id] || []);
 
-  return res.json({
-    user: safeUser(req.user),
+  return {
+    user: safeUser(user),
     stats: {
       ordersCount: userOrders.length,
       paidOrdersCount: userOrders.filter((o) => o.status === 'paid').length,
       activeLicenses,
       cartCount: cart.totalCount,
     },
-  });
+  };
+}
+
+// Quiet guest-safe session check (returns 200 instead of 401 when unauthenticated)
+app.get('/api/auth/session', (req, res) => {
+  const auth = getAuthenticatedSession(req);
+  if (!auth) {
+    return res.json({ authenticated: false, user: null, stats: null });
+  }
+  return res.json({ authenticated: true, ...buildAuthPayload(auth.user) });
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  return res.json(buildAuthPayload(req.user));
 });
 
 app.post('/api/auth/change-password', authLimiter, requireAuth, async (req, res) => {

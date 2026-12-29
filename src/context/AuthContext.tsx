@@ -31,10 +31,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshAuth = useCallback(async () => {
     try {
-      const data = await api.auth.me();
-      setUser(data.user);
-      setStats(data.stats);
-      return data.user;
+      const data = await api.auth.session();
+      if (data.authenticated && data.user) {
+        setUser(data.user);
+        setStats(data.stats);
+        return data.user;
+      }
+      setUser(null);
+      setStats(null);
+      return null;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);

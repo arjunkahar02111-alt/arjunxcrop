@@ -72,14 +72,16 @@ export function Navbar() {
       }}
     >
       <div
-        className="navbar-pill relative flex w-full items-center justify-between px-4 py-2.5 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]"
+        className="navbar-pill relative flex w-full items-center justify-between px-4 py-2.5 backdrop-blur-2xl sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]"
         style={{
           maxWidth,
           borderRadius: `${radius}px`,
           borderTopColor: scrollRatio > 0.8 ? 'transparent' : undefined,
           borderLeftColor: scrollRatio > 0.8 ? 'transparent' : undefined,
           borderRightColor: scrollRatio > 0.8 ? 'transparent' : undefined,
-          backgroundColor: `rgba(8, 2, 3, ${0.46 + scrollRatio * 0.48})`,
+          borderBottomColor:
+            scrollRatio > 0.5 ? `rgba(255, 255, 255, ${0.06 + scrollRatio * 0.06})` : undefined,
+          backgroundColor: `rgba(6, 1, 2, ${0.56 + scrollRatio * 0.38})`,
         }}
       >
         {/* Subtle bottom crimson scroll progress hairline */}

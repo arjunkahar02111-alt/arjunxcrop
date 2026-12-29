@@ -89,7 +89,7 @@ export function HomePage() {
     <div className="overflow-x-clip">
       {/* 1. HERO SECTION */}
       <section
-        className="relative mx-auto flex min-h-screen max-w-6xl items-center px-5 pt-28 pb-16 sm:px-8 lg:pt-24"
+        className="relative mx-auto flex min-h-screen max-w-6xl items-center px-5 pt-24 pb-24 sm:px-8 sm:pt-28 sm:pb-16 lg:pt-24"
         onPointerMove={(e) => {
           const x = (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 14;
           const y = (e.clientY / Math.max(window.innerHeight, 1) - 0.5) * 10;
@@ -228,7 +228,7 @@ export function HomePage() {
               aria-hidden="true"
             />
             <div
-              className="relative w-full max-w-[500px] transition-transform duration-300 ease-out"
+              className="relative w-full max-w-[300px] transition-transform duration-300 ease-out sm:max-w-[420px] lg:max-w-[500px]"
               style={{
                 transform: `translate3d(${tilt.x}px, ${tilt.y}px, 0)`,
               }}
@@ -322,10 +322,10 @@ export function HomePage() {
       {/* 4. OSINT SERVICES SPOTLIGHT */}
       <section id="osint" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-12 sm:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0.92, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.5 }}
+          viewport={{ once: true, amount: 'some' }}
+          transition={{ duration: 0.45 }}
         >
           <SpotlightCard className="flex flex-col items-start justify-between gap-6 border-red-500/25 bg-gradient-to-br from-[#190508]/80 via-[#0d0204]/85 to-[#060102]/90 p-7 sm:p-10 lg:flex-row lg:items-center">
             <div className="max-w-2xl">
@@ -373,10 +373,10 @@ export function HomePage() {
       {/* 4. WHY CHOOSE US */}
       <section id="why-us" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0.92, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.55 }}
+          viewport={{ once: true, amount: 'some' }}
+          transition={{ duration: 0.45 }}
           className="text-center"
         >
           <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
@@ -393,10 +393,10 @@ export function HomePage() {
             return (
               <motion.div
                 key={card.title}
-                initial={{ opacity: 0, y: 22 }}
+                initial={{ opacity: 0.92, y: 18 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 'some' }}
-                transition={{ duration: 0.45, delay: i * 0.08 }}
+                transition={{ duration: 0.4, delay: i * 0.05 }}
                 className="h-full"
               >
                 <SpotlightCard className="flex h-full min-h-[15.5rem] flex-col justify-between p-7">
@@ -418,14 +418,14 @@ export function HomePage() {
       {/* 5. CLOSING INVITATION */}
       <section className="relative mx-auto max-w-6xl px-5 pt-4 pb-6 sm:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0.94, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
-          transition={{ duration: 0.45 }}
+          transition={{ duration: 0.4 }}
         >
-          <SpotlightCard className="relative overflow-hidden border-white/10 bg-gradient-to-b from-[#160407]/85 via-[#0d0204]/90 to-[#080102]/95 px-6 py-14 text-center sm:px-12 sm:py-16">
+          <SpotlightCard className="relative overflow-hidden border-white/10 bg-gradient-to-b from-[#140306]/90 via-[#0b0204]/92 to-[#070102]/96 px-6 py-14 text-center sm:px-12 sm:py-16">
             <div
-              className="pointer-events-none absolute -bottom-24 left-1/2 h-56 w-[62%] -translate-x-1/2 rounded-full bg-red-600/28 blur-[80px]"
+              className="pointer-events-none absolute -bottom-32 left-1/2 h-56 w-[58%] -translate-x-1/2 rounded-full bg-red-600/18 blur-[84px]"
               aria-hidden="true"
             />
             <div className="relative z-10 mx-auto max-w-2xl">
@@ -433,7 +433,11 @@ export function HomePage() {
                 {SITE_CONFIG.brandUpper}
               </p>
               <h2 className="font-display mt-3 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-                Ready when <span className="blaze-text-gradient">you are</span>.
+                Ready when{' '}
+                <span className="bg-gradient-to-r from-white via-rose-200 to-red-400 bg-clip-text text-transparent">
+                  you are
+                </span>
+                .
               </h2>
               <p className="mx-auto mt-3.5 max-w-lg text-sm leading-relaxed text-zinc-400 sm:text-base">
                 Browse the catalog, switch currencies live, or reach our team directly on Discord

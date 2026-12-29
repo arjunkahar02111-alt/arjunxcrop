@@ -230,6 +230,10 @@ export const api = {
   },
 
   auth: {
+    session: () =>
+      request<{ authenticated: boolean; user: ApiUser | null; stats: ApiAuthStats | null }>(
+        '/api/auth/session'
+      ),
     me: () => request<{ user: ApiUser; stats: ApiAuthStats }>('/api/auth/me'),
     signup: (payload: { name: string; email: string; password: string; remember?: boolean }) =>
       request<{ user: ApiUser }>('/api/auth/signup', {

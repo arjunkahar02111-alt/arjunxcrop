@@ -49,10 +49,10 @@ export function GuaranteeShowcase() {
       <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12 lg:gap-8">
         {/* Left editorial centerpiece */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0.92, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
           className="relative flex flex-col justify-between lg:col-span-5"
         >
           {/* Ambient drifting crimson orb behind numeral */}
@@ -112,10 +112,10 @@ export function GuaranteeShowcase() {
 
         {/* Right 2x2 architectural hairline grid */}
         <motion.div
-          initial={{ opacity: 0, y: 22 }}
+          initial={{ opacity: 0.92, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
-          transition={{ duration: 0.52, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.45, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
           className="relative overflow-hidden rounded-3xl border border-white/[0.09] bg-[#0b0204]/78 backdrop-blur-2xl lg:col-span-7"
         >
           {/* Subtle top specular hairline */}

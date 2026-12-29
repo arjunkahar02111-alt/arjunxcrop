@@ -106,7 +106,12 @@ export function OsintPage() {
         </div>
 
         {OSINT_SERVICES.length > 0 ? (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-5',
+              OSINT_SERVICES.length === 1 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'
+            )}
+          >
             {OSINT_SERVICES.map((service) => (
               <SpotlightCard key={service.id} className="flex flex-col justify-between p-6">
                 <div>
@@ -139,6 +144,35 @@ export function OsintPage() {
                 </div>
               </SpotlightCard>
             ))}
+
+            {OSINT_SERVICES.length === 1 && (
+              <SpotlightCard className="flex flex-col justify-between border-dashed border-white/14 bg-white/[0.02] p-6">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-zinc-300 uppercase">
+                      Custom Scope
+                    </span>
+                    <span className="text-[11px] text-zinc-500">By Approval</span>
+                  </div>
+                  <h3 className="mt-4 text-lg font-bold text-white">
+                    Custom Authorized Engagement
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+                    Need bespoke public-source monitoring, brand-impersonation checks, or corporate
+                    due diligence? Submit a written lawful scope for review.
+                  </p>
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-white/[0.07] pt-4">
+                  <span className="text-xs font-semibold text-zinc-400">Case-by-Case</span>
+                  <Link
+                    to="/contact"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-200 transition hover:text-red-400"
+                  >
+                    Request Scope <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </SpotlightCard>
+            )}
           </div>
         ) : (
           <SpotlightCard className="flex flex-col items-start justify-between gap-6 p-7 sm:flex-row sm:items-center sm:p-9">
