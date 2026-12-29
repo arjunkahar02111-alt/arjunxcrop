@@ -1074,6 +1074,34 @@ body.lightbox-open .mobile-dock-root {
   pointer-events: none;
 }
 
+/* Executive modal scroll container — isolates wheel/touch scrolling from background */
+.ax-modal-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(239, 68, 68, 0.5) rgba(255, 255, 255, 0.04);
+}
+
+.ax-modal-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ax-modal-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 9999px;
+  margin: 10px 0;
+}
+
+.ax-modal-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.65), rgba(185, 28, 28, 0.55));
+  border-radius: 9999px;
+}
+
+.ax-modal-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(248, 113, 113, 0.85);
+}
+
 /* Executive print / PDF export layout for Vehicle OSINT dossiers */
 @media print {
   header.site-header,

@@ -39,6 +39,7 @@ import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { usePageScrollLock } from '../utils/scrollLock';
 import { cn } from '../utils/format';
 
 type AdminTab = 'overview' | 'users' | 'orders' | 'licenses' | 'osint' | 'audit';
@@ -173,6 +174,20 @@ export function AdminPage() {
       void runOsintHealthCheck();
     }
   }, [tab, osintHealth, checkingOsintHealth, user, runOsintHealthCheck]);
+
+  usePageScrollLock(Boolean(selectedUser || selectedOrder));
+
+  useEffect(() => {
+    if (!selectedUser && !selectedOrder) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedUser(null);
+        setSelectedOrder(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedUser, selectedOrder]);
 
   useEffect(() => {
     if (selectedOrder) setOrderNotesDraft(selectedOrder.notes || '');
@@ -1380,7 +1395,8 @@ export function AdminPage() {
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/12 bg-[#120507]/96 p-6 shadow-2xl"
+              data-lenis-prevent
+              className="ax-modal-scroll relative z-10 max-h-[86vh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-3xl border border-white/12 bg-[#120507]/96 p-6 shadow-2xl"
             >
               <button
                 type="button"
@@ -1591,7 +1607,8 @@ export function AdminPage() {
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/12 bg-[#120507]/96 p-6 shadow-2xl"
+              data-lenis-prevent
+              className="ax-modal-scroll relative z-10 max-h-[86vh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-3xl border border-white/12 bg-[#120507]/96 p-6 shadow-2xl"
             >
               <button
                 type="button"

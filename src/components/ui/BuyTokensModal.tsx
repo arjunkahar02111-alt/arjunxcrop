@@ -15,6 +15,7 @@ import { api, ApiError, type ApiTokenRequest } from '../../lib/api';
 import { SITE_CONFIG } from '../../data/siteConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { usePageScrollLock } from '../../utils/scrollLock';
 import { cn } from '../../utils/format';
 
 interface BuyTokensModalProps {
@@ -59,18 +60,17 @@ export function BuyTokensModal({ open, onClose }: BuyTokensModalProps) {
     }
   }, [user]);
 
+  usePageScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     setError(null);
     void loadMine();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
   }, [open, onClose, loadMine]);
@@ -153,7 +153,10 @@ export function BuyTokensModal({ open, onClose }: BuyTokensModalProps) {
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             className="auth-beam-card relative z-10 w-full max-w-lg"
           >
-            <div className="auth-beam-card-inner max-h-[86vh] overflow-y-auto p-6 sm:p-7" data-lenis-prevent>
+            <div
+              className="auth-beam-card-inner ax-modal-scroll max-h-[84vh] overflow-y-auto overscroll-contain p-6 sm:p-7"
+              data-lenis-prevent
+            >
               <button
                 type="button"
                 onClick={onClose}

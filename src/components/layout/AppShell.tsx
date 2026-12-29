@@ -6,6 +6,7 @@ import { LightRays } from '../effects/LightRays';
 import { EmberParticles } from '../effects/EmberParticles';
 import { CursorAura } from '../effects/CursorAura';
 import { ScrollProgressRing } from '../effects/ScrollProgressRing';
+import { setLenisInstance } from '../../utils/scrollLock';
 import { Navbar } from './Navbar';
 import { Footer } from './Footer';
 import { MobileDock } from './MobileDock';
@@ -25,6 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       smoothWheel: true,
       touchMultiplier: 1.4,
     });
+    setLenisInstance(lenis);
 
     let rafId = 0;
     const raf = (time: number) => {
@@ -35,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     return () => {
       cancelAnimationFrame(rafId);
+      setLenisInstance(null);
       lenis.destroy();
     };
   }, []);

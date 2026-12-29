@@ -6,6 +6,7 @@ import { api, ApiError, type ApiOrder } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
+import { usePageScrollLock } from '../../utils/scrollLock';
 
 declare global {
   interface Window {
@@ -55,6 +56,7 @@ export function CheckoutModal({
   const { user, isAuthenticated, appConfig, refreshAuth } = useAuth();
   const { currency, format, syncCartFromServer } = useStore();
   const { showToast } = useToast();
+  usePageScrollLock(open);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -239,7 +241,10 @@ export function CheckoutModal({
                 <h3 className="mt-3 text-xl font-bold text-white">Order Confirmed</h3>
                 <p className="mt-1 font-mono text-xs text-red-300">{completedOrder.orderNumber}</p>
 
-                <div className="mt-4 max-h-44 space-y-2 overflow-y-auto text-left">
+                <div
+                  className="ax-modal-scroll mt-4 max-h-44 space-y-2 overflow-y-auto overscroll-contain text-left"
+                  data-lenis-prevent
+                >
                   {completedOrder.licenses.map((lic) => (
                     <div
                       key={lic.id}

@@ -27,6 +27,7 @@ import { FAQ_ITEMS, PRODUCTS, SITE_CONFIG } from '../../data/siteConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
+import { usePageScrollLock } from '../../utils/scrollLock';
 
 interface CommandItem {
   id: string;
@@ -66,18 +67,17 @@ export function CommandPalette() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [commandOpen, setCommandOpen]);
 
-  // Lock background scroll & autofocus input when opened
+  usePageScrollLock(commandOpen);
+
+  // Reset search & autofocus input when opened
   useEffect(() => {
     if (!commandOpen) {
       setQuery('');
       setActiveIndex(0);
       return;
     }
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 40);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.clearTimeout(focusTimer);
     };
   }, [commandOpen]);
@@ -315,7 +315,11 @@ export function CommandPalette() {
               </div>
 
               {/* Results list */}
-              <div ref={listRef} className="max-h-[54vh] overflow-y-auto p-2" data-lenis-prevent>
+              <div
+                ref={listRef}
+                className="ax-modal-scroll max-h-[54vh] overflow-y-auto overscroll-contain p-2"
+                data-lenis-prevent
+              >
                 {grouped.length === 0 ? (
                   <div className="px-4 py-12 text-center">
                     <p className="text-sm font-medium text-zinc-300">No matches found</p>

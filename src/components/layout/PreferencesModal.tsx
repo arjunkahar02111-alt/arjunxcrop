@@ -4,6 +4,7 @@ import { Check, Globe, Wallet, X } from 'lucide-react';
 import { CURRENCIES, LANGUAGES } from '../../data/siteConfig';
 import { useStore } from '../../context/StoreContext';
 import { FlagIcon } from '../ui/FlagIcon';
+import { usePageScrollLock } from '../../utils/scrollLock';
 import { cn } from '../../utils/format';
 
 export function PreferencesModal() {
@@ -19,6 +20,7 @@ export function PreferencesModal() {
     t,
   } = useStore();
   const [tab, setTab] = useState<'currency' | 'language'>(prefsInitialTab);
+  usePageScrollLock(prefsOpen);
 
   useEffect(() => {
     if (prefsOpen) setTab(prefsInitialTab);
@@ -111,7 +113,7 @@ export function PreferencesModal() {
             </div>
 
             {/* Grid body */}
-            <div className="max-h-[340px] overflow-y-auto px-6 py-5" data-lenis-prevent>
+            <div className="ax-modal-scroll max-h-[340px] overflow-y-auto overscroll-contain px-6 py-5" data-lenis-prevent>
               <AnimatePresence mode="wait">
                 {tab === 'currency' ? (
                   <motion.div
