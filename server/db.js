@@ -6,7 +6,7 @@ import { CONFIG, hasMongoDb } from './config.js';
 const DB_FILE = path.join(CONFIG.dataDir, 'arjunx-db.json');
 
 const EMPTY_STATE = {
-  version: 4,
+  version: 5,
   users: [],
   sessions: [],
   revokedSessionIds: [],
@@ -16,6 +16,7 @@ const EMPTY_STATE = {
   auditLogs: [],
   osintLogs: [],
   tokenRequests: [],
+  notifications: [],
 };
 
 let state = structuredClone(EMPTY_STATE);
@@ -58,6 +59,9 @@ async function getMongoDb() {
         db.collection('osint_logs').createIndex({ userId: 1 }).catch(() => {}),
         db.collection('token_requests').createIndex({ createdAt: -1 }).catch(() => {}),
         db.collection('token_requests').createIndex({ userId: 1 }).catch(() => {}),
+        db.collection('notifications').createIndex({ createdAt: -1 }).catch(() => {}),
+        db.collection('notifications').createIndex({ active: 1 }).catch(() => {}),
+        db.collection('notifications').createIndex({ targetUserId: 1 }).catch(() => {}),
       ]);
       return db;
     });
@@ -70,7 +74,7 @@ async function getMongoDb() {
 
 async function loadFromMongo() {
   const db = await getMongoDb();
-  const [users, sessions, revoked, carts, orders, resets, auditLogs, osintLogs, tokenRequests] = await Promise.all([
+  const [users, sessions, revoked, carts, orders, resets, auditLogs, osintLogs, tokenRequests, notifications] = await Promise.all([
     db.collection('users').find({}).toArray(),
     db.collection('sessions').find({}).toArray(),
     db.collection('revoked_sessions').find({}).toArray(),
@@ -80,6 +84,7 @@ async function loadFromMongo() {
     db.collection('audit_logs').find({}).sort({ createdAt: -1 }).limit(500).toArray(),
     db.collection('osint_logs').find({}).sort({ createdAt: -1 }).limit(500).toArray(),
     db.collection('token_requests').find({}).sort({ createdAt: -1 }).limit(300).toArray(),
+    db.collection('notifications').find({}).sort({ createdAt: -1 }).limit(250).toArray(),
   ]);
 
   const cartsMap = {};
@@ -88,7 +93,7 @@ async function loadFromMongo() {
   }
 
   state = {
-    version: 4,
+    version: 5,
     users: users.map(stripMongoId),
     sessions: sessions.map(stripMongoId),
     revokedSessionIds: revoked.map((r) => String(r._id)),
@@ -98,6 +103,7 @@ async function loadFromMongo() {
     auditLogs: auditLogs.map(stripMongoId).reverse(),
     osintLogs: osintLogs.map(stripMongoId).reverse(),
     tokenRequests: tokenRequests.map(stripMongoId).reverse(),
+    notifications: notifications.map(stripMongoId).reverse(),
   };
   mongoReady = true;
   mongoLastSyncAt = Date.now();
@@ -116,6 +122,7 @@ function snapshotIds(s) {
     auditLogs: new Set(s.auditLogs.map((a) => a.id)),
     osintLogs: new Set((s.osintLogs || []).map((l) => l.id)),
     tokenRequests: new Set((s.tokenRequests || []).map((tr) => tr.id)),
+    notifications: new Set((s.notifications || []).map((n) => n.id)),
   };
 }
 
@@ -177,6 +184,12 @@ async function flushDiffToMongo(prevIds) {
       prevIds.tokenRequests,
       (tr) => tr.id
     ),
+    syncArrayDiff(
+      db.collection('notifications'),
+      state.notifications || [],
+      prevIds.notifications,
+      (n) => n.id
+    ),
   ];
   await Promise.all(tasks);
   mongoLastSyncAt = Date.now();
@@ -203,7 +216,7 @@ export async function initDb() {
     const raw = await fs.readFile(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     state = {
-      version: 4,
+      version: 5,
       users: Array.isArray(parsed.users) ? parsed.users : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       revokedSessionIds: Array.isArray(parsed.revokedSessionIds) ? parsed.revokedSessionIds : [],
@@ -213,6 +226,7 @@ export async function initDb() {
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       osintLogs: Array.isArray(parsed.osintLogs) ? parsed.osintLogs : [],
       tokenRequests: Array.isArray(parsed.tokenRequests) ? parsed.tokenRequests : [],
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
     };
   } catch (err) {
     if (err && err.code !== 'ENOENT') {
@@ -265,6 +279,12 @@ function pruneExpired() {
   }
   if (s.tokenRequests.length > 300) {
     s.tokenRequests = s.tokenRequests.slice(-300);
+  }
+  if (!Array.isArray(s.notifications)) {
+    s.notifications = [];
+  }
+  if (s.notifications.length > 250) {
+    s.notifications = s.notifications.slice(-250);
   }
 }
 

@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Search, ShoppingBag, User } from 'lucide-react';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import { BrandMark } from '../ui/BrandMark';
+import { NotificationBell } from '../ui/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { cn } from '../../utils/format';
@@ -152,6 +153,8 @@ export function Navbar() {
           >
             {currency.symbol.trim()}
           </button>
+
+          <NotificationBell />
 
           <Link
             to="/cart"

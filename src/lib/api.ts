@@ -239,6 +239,45 @@ export interface ApiAdminLicenseRow extends ApiLicense {
   userEmail: string;
 }
 
+export type NotificationTone = 'promo' | 'info' | 'success' | 'warning' | 'urgent';
+export type NotificationDisplayType = 'popup' | 'banner' | 'bell' | 'toast';
+
+export interface ApiNotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  tone: NotificationTone;
+  displayType: NotificationDisplayType;
+  targetScope: 'all' | 'user';
+  ctaLabel: string;
+  ctaUrl: string;
+  expiresAt: string | null;
+  isRead: boolean;
+  isDismissed: boolean;
+  createdAt: string;
+}
+
+export interface ApiAdminNotificationRow {
+  id: string;
+  title: string;
+  message: string;
+  tone: NotificationTone;
+  displayType: NotificationDisplayType;
+  targetScope: 'all' | 'user';
+  targetUserId: string | null;
+  targetUserEmail: string | null;
+  targetUserName: string | null;
+  ctaLabel: string;
+  ctaUrl: string;
+  active: boolean;
+  expiresAt: string | null;
+  readCount: number;
+  dismissedCount: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ApiAuditLog {
   id: string;
   actorEmail: string;
@@ -284,6 +323,16 @@ export const api = {
   getConfig: () => request<ApiAppConfig>('/api/config'),
   getDiscordCommunity: () => request<ApiDiscordCommunity>('/api/community/discord'),
   getFxRates: () => request<ApiFxRates>('/api/rates'),
+  notifications: {
+    active: () =>
+      request<{ items: ApiNotificationItem[]; unreadCount: number }>('/api/notifications/active'),
+    ack: (id: string, action: 'read' | 'dismiss') =>
+      request<{ item: ApiNotificationItem }>(`/api/notifications/${encodeURIComponent(id)}/ack`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      }),
+    readAll: () => request<{ ok: boolean }>('/api/notifications/read-all', { method: 'POST' }),
+  },
   osint: {
     lookupVehicle: (payload: { number: string; acceptedTerms: boolean }) =>
       request<ApiVehicleOsintResponse>('/api/osint/vehicle', {
@@ -401,7 +450,48 @@ export const api = {
         auditLogs: ApiAuditLog[];
         osintLogs?: ApiAdminOsintLog[];
         tokenRequests?: ApiTokenRequest[];
+        notifications?: ApiAdminNotificationRow[];
       }>('/api/admin/bootstrap'),
+    notifications: () =>
+      request<{ notifications: ApiAdminNotificationRow[] }>('/api/admin/notifications'),
+    createNotification: (payload: {
+      title: string;
+      message: string;
+      tone: NotificationTone;
+      displayType: NotificationDisplayType;
+      targetScope: 'all' | 'user';
+      targetUserId?: string | null;
+      ctaLabel?: string;
+      ctaUrl?: string;
+      expiresInHours?: number | null;
+    }) =>
+      request<{ notification: ApiAdminNotificationRow }>('/api/admin/notifications', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    updateNotification: (
+      id: string,
+      payload: {
+        active?: boolean;
+        title?: string;
+        message?: string;
+        tone?: NotificationTone;
+        displayType?: NotificationDisplayType;
+        ctaLabel?: string;
+        ctaUrl?: string;
+      }
+    ) =>
+      request<{ notification: ApiAdminNotificationRow }>(
+        `/api/admin/notifications/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      ),
+    deleteNotification: (id: string) =>
+      request<{ ok: boolean }>(`/api/admin/notifications/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
     resolveTokenRequest: (
       id: string,
       payload: { action: 'approve' | 'reject'; grantTokens?: number; adminNote?: string }

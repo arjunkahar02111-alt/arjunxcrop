@@ -14,6 +14,7 @@ import { SupportFab } from './SupportFab';
 import { PreferencesModal } from './PreferencesModal';
 import { CommandPalette } from './CommandPalette';
 import { Lightbox } from './Lightbox';
+import { AnnouncementOverlay } from '../ui/AnnouncementOverlay';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname, hash } = useLocation();
@@ -90,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <SupportFab />
       <PreferencesModal />
       <CommandPalette />
+      <AnnouncementOverlay />
       <Lightbox />
     </div>
   );

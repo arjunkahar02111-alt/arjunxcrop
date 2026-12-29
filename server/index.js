@@ -104,6 +104,7 @@ app.use('/api', async (req, res, next) => {
       force:
         req.path.startsWith('/admin') ||
         req.path.startsWith('/osint') ||
+        req.path.startsWith('/notifications') ||
         req.path === '/auth/me' ||
         req.path === '/auth/session',
     });
@@ -1696,6 +1697,7 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
   const tokenRequests = [...(db.tokenRequests || [])]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 150);
+  const notifications = buildAdminNotificationRows(db);
 
   return res.json({
     overview: buildOverviewData(db),
@@ -1705,7 +1707,309 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
     auditLogs,
     osintLogs,
     tokenRequests,
+    notifications,
   });
+});
+
+// ========================
+// NOTIFICATIONS, BROADCASTS & POP-UP MESSAGES API
+// ========================
+function sanitizeCtaUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('/') && !s.startsWith('//')) return s.slice(0, 240);
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 300);
+    }
+  } catch {
+    // invalid URL
+  }
+  return '';
+}
+
+function buildAdminNotificationRows(db) {
+  return [...(db.notifications || [])]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 200)
+    .map((n) => ({
+      id: n.id,
+      title: n.title,
+      message: n.message,
+      tone: n.tone,
+      displayType: n.displayType,
+      targetScope: n.targetScope,
+      targetUserId: n.targetUserId || null,
+      targetUserEmail: n.targetUserEmail || null,
+      targetUserName: n.targetUserName || null,
+      ctaLabel: n.ctaLabel || '',
+      ctaUrl: n.ctaUrl || '',
+      active: Boolean(n.active),
+      expiresAt: n.expiresAt || null,
+      readCount: Array.isArray(n.readBy) ? n.readBy.length : 0,
+      dismissedCount: Array.isArray(n.dismissedBy) ? n.dismissedBy.length : 0,
+      createdBy: n.createdBy || 'admin',
+      createdAt: n.createdAt,
+      updatedAt: n.updatedAt || n.createdAt,
+    }));
+}
+
+function projectClientNotification(n, userId) {
+  const readBy = Array.isArray(n.readBy) ? n.readBy : [];
+  const dismissedBy = Array.isArray(n.dismissedBy) ? n.dismissedBy : [];
+  return {
+    id: n.id,
+    title: n.title,
+    message: n.message,
+    tone: n.tone || 'promo',
+    displayType: n.displayType || 'bell',
+    targetScope: n.targetScope || 'all',
+    ctaLabel: n.ctaLabel || '',
+    ctaUrl: n.ctaUrl || '',
+    expiresAt: n.expiresAt || null,
+    isRead: userId ? readBy.includes(userId) : false,
+    isDismissed: userId ? dismissedBy.includes(userId) : false,
+    createdAt: n.createdAt,
+  };
+}
+
+function isNotificationVisible(n, userId, nowMs = Date.now()) {
+  if (!n || !n.active) return false;
+  if (n.expiresAt) {
+    const exp = new Date(n.expiresAt).getTime();
+    if (Number.isFinite(exp) && exp <= nowMs) return false;
+  }
+  if (n.targetScope === 'user') {
+    return Boolean(userId && n.targetUserId === userId);
+  }
+  return true;
+}
+
+const notificationCreateSchema = z.object({
+  title: z.string().trim().min(2, 'Title must be at least 2 characters.').max(100),
+  message: z.string().trim().min(2, 'Message must be at least 2 characters.').max(600),
+  tone: z.enum(['promo', 'info', 'success', 'warning', 'urgent']).default('promo'),
+  displayType: z.enum(['popup', 'banner', 'bell', 'toast']).default('popup'),
+  targetScope: z.enum(['all', 'user']).default('all'),
+  targetUserId: z.string().trim().max(120).optional().nullable(),
+  ctaLabel: z.string().trim().max(40).optional().default(''),
+  ctaUrl: z.string().trim().max(300).optional().default(''),
+  expiresInHours: z.number().min(0).max(24 * 90).optional().nullable(),
+});
+
+const notificationPatchSchema = z.object({
+  active: z.boolean().optional(),
+  title: z.string().trim().min(2).max(100).optional(),
+  message: z.string().trim().min(2).max(600).optional(),
+  tone: z.enum(['promo', 'info', 'success', 'warning', 'urgent']).optional(),
+  displayType: z.enum(['popup', 'banner', 'bell', 'toast']).optional(),
+  ctaLabel: z.string().trim().max(40).optional(),
+  ctaUrl: z.string().trim().max(300).optional(),
+});
+
+const notificationAckSchema = z.object({
+  action: z.enum(['read', 'dismiss']),
+});
+
+app.get('/api/notifications/active', (req, res) => {
+  const auth = getAuthenticatedSession(req);
+  const userId = auth?.user?.id || null;
+  const nowMs = Date.now();
+  const visible = [...(readDb().notifications || [])]
+    .filter((n) => isNotificationVisible(n, userId, nowMs))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 40)
+    .map((n) => projectClientNotification(n, userId));
+
+  const unreadCount = userId ? visible.filter((n) => !n.isRead).length : 0;
+  return res.json({ items: visible, unreadCount });
+});
+
+app.post('/api/notifications/read-all', requireAuth, async (req, res) => {
+  const userId = req.user.id;
+  const nowMs = Date.now();
+  await mutateDb((db) => {
+    if (!Array.isArray(db.notifications)) db.notifications = [];
+    for (const n of db.notifications) {
+      if (!isNotificationVisible(n, userId, nowMs)) continue;
+      if (!Array.isArray(n.readBy)) n.readBy = [];
+      if (!n.readBy.includes(userId)) n.readBy.push(userId);
+    }
+  });
+  return res.json({ ok: true });
+});
+
+app.post('/api/notifications/:id/ack', requireAuth, async (req, res) => {
+  const parsed = notificationAckSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid acknowledgment action.' });
+  }
+  const userId = req.user.id;
+  const notifId = req.params.id;
+  const result = await mutateDb((db) => {
+    const n = (db.notifications || []).find((item) => item.id === notifId);
+    if (!n || (n.targetScope === 'user' && n.targetUserId !== userId)) {
+      return { error: 'Notification not found.', status: 404 };
+    }
+    if (!Array.isArray(n.readBy)) n.readBy = [];
+    if (!Array.isArray(n.dismissedBy)) n.dismissedBy = [];
+    if (!n.readBy.includes(userId)) n.readBy.push(userId);
+    if (parsed.data.action === 'dismiss' && !n.dismissedBy.includes(userId)) {
+      n.dismissedBy.push(userId);
+    }
+    return { item: projectClientNotification(n, userId) };
+  });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  return res.json(result);
+});
+
+app.get('/api/admin/notifications', requireAuth, requireAdmin, (_req, res) => {
+  return res.json({ notifications: buildAdminNotificationRows(readDb()) });
+});
+
+app.post('/api/admin/notifications', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = notificationCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid notification payload.',
+    });
+  }
+
+  const rawCtaUrl = parsed.data.ctaUrl || '';
+  const safeUrl = rawCtaUrl ? sanitizeCtaUrl(rawCtaUrl) : '';
+  if (rawCtaUrl && !safeUrl) {
+    return res.status(400).json({
+      error: 'CTA link must be a relative path (e.g. /products) or an https:// URL.',
+    });
+  }
+
+  const outcome = await mutateDb((db) => {
+    if (!Array.isArray(db.notifications)) db.notifications = [];
+    let targetUser = null;
+    if (parsed.data.targetScope === 'user') {
+      if (!parsed.data.targetUserId) {
+        return { error: 'Select a target user for personal notifications.', status: 400 };
+      }
+      targetUser = db.users.find((u) => u.id === parsed.data.targetUserId);
+      if (!targetUser) {
+        return { error: 'Selected user was not found.', status: 404 };
+      }
+    }
+
+    const now = new Date().toISOString();
+    const expiresAt =
+      parsed.data.expiresInHours && parsed.data.expiresInHours > 0
+        ? new Date(Date.now() + parsed.data.expiresInHours * 3600 * 1000).toISOString()
+        : null;
+
+    const record = {
+      id: randomId(),
+      title: parsed.data.title,
+      message: parsed.data.message,
+      tone: parsed.data.tone,
+      displayType: parsed.data.displayType,
+      targetScope: parsed.data.targetScope,
+      targetUserId: targetUser ? targetUser.id : null,
+      targetUserEmail: targetUser ? targetUser.email : null,
+      targetUserName: targetUser ? targetUser.name : null,
+      ctaLabel: parsed.data.ctaLabel || '',
+      ctaUrl: safeUrl,
+      active: true,
+      expiresAt,
+      readBy: [],
+      dismissedBy: [],
+      createdBy: req.user.email,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    db.notifications.push(record);
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action:
+        record.targetScope === 'user'
+          ? 'admin.notification.personal'
+          : 'admin.notification.broadcast',
+      targetType: 'notification',
+      targetId: record.id,
+      summary:
+        record.targetScope === 'user'
+          ? `Sent ${record.displayType} to ${targetUser.email}: "${record.title}"`
+          : `Broadcast ${record.displayType} to all users: "${record.title}"`,
+    });
+
+    return { record: buildAdminNotificationRows(db).find((r) => r.id === record.id) };
+  });
+
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  return res.status(201).json({ notification: outcome.record });
+});
+
+app.patch('/api/admin/notifications/:id', requireAuth, requireAdmin, async (req, res) => {
+  const parsed = notificationPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid notification update.',
+    });
+  }
+  const safeUrl =
+    typeof parsed.data.ctaUrl === 'string' && parsed.data.ctaUrl.trim()
+      ? sanitizeCtaUrl(parsed.data.ctaUrl)
+      : parsed.data.ctaUrl === ''
+        ? ''
+        : undefined;
+  if (parsed.data.ctaUrl && !safeUrl) {
+    return res.status(400).json({ error: 'CTA link must be a relative path or https:// URL.' });
+  }
+
+  const targetId = req.params.id;
+  const outcome = await mutateDb((db) => {
+    const rec = (db.notifications || []).find((n) => n.id === targetId);
+    if (!rec) return { error: 'Notification not found.', status: 404 };
+
+    if (typeof parsed.data.active === 'boolean') rec.active = parsed.data.active;
+    if (parsed.data.title !== undefined) rec.title = parsed.data.title;
+    if (parsed.data.message !== undefined) rec.message = parsed.data.message;
+    if (parsed.data.tone !== undefined) rec.tone = parsed.data.tone;
+    if (parsed.data.displayType !== undefined) rec.displayType = parsed.data.displayType;
+    if (parsed.data.ctaLabel !== undefined) rec.ctaLabel = parsed.data.ctaLabel;
+    if (safeUrl !== undefined) rec.ctaUrl = safeUrl;
+    rec.updatedAt = new Date().toISOString();
+
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.notification.updated',
+      targetType: 'notification',
+      targetId: rec.id,
+      summary: `Updated notification "${rec.title}" (${rec.active ? 'active' : 'paused'})`,
+    });
+
+    return { record: buildAdminNotificationRows(db).find((r) => r.id === rec.id) };
+  });
+
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  return res.json({ notification: outcome.record });
+});
+
+app.delete('/api/admin/notifications/:id', requireAuth, requireAdmin, async (req, res) => {
+  const targetId = req.params.id;
+  const outcome = await mutateDb((db) => {
+    if (!Array.isArray(db.notifications)) db.notifications = [];
+    const idx = db.notifications.findIndex((n) => n.id === targetId);
+    if (idx === -1) return { error: 'Notification not found.', status: 404 };
+    const [removed] = db.notifications.splice(idx, 1);
+    appendAudit(db, {
+      actorEmail: req.user.email,
+      action: 'admin.notification.deleted',
+      targetType: 'notification',
+      targetId,
+      summary: `Deleted notification "${removed.title}"`,
+    });
+    return { ok: true };
+  });
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  return res.json({ ok: true });
 });
 
 const adminTokenRequestPatchSchema = z.object({
@@ -1746,6 +2050,27 @@ app.patch('/api/admin/token-requests/:id', requireAuth, requireAdmin, async (req
       targetUser.osintTokens = next;
       reqRec.status = 'approved';
       reqRec.grantedTokens = grantAmount;
+      if (!Array.isArray(db.notifications)) db.notifications = [];
+      db.notifications.push({
+        id: randomId(),
+        title: `+${grantAmount} OSINT Tokens Credited`,
+        message: `Your token request has been approved by the admin. New balance: ${next} tokens.`,
+        tone: 'success',
+        displayType: 'bell',
+        targetScope: 'user',
+        targetUserId: targetUser.id,
+        targetUserEmail: targetUser.email,
+        targetUserName: targetUser.name,
+        ctaLabel: 'Open OSINT',
+        ctaUrl: '/osint#vehicle-lookup',
+        active: true,
+        expiresAt: null,
+        readBy: [],
+        dismissedBy: [],
+        createdBy: req.user.email,
+        createdAt: now,
+        updatedAt: now,
+      });
       appendAudit(db, {
         actorEmail: req.user.email,
         action: 'admin.token_request.approved',

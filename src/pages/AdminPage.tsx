@@ -13,6 +13,8 @@ import {
   KeyRound,
   LayoutDashboard,
   Loader2,
+  Megaphone,
+  MessageSquarePlus,
   Package,
   RefreshCw,
   Search,
@@ -28,6 +30,7 @@ import {
   api,
   ApiError,
   type ApiAdminLicenseRow,
+  type ApiAdminNotificationRow,
   type ApiAdminOrderRow,
   type ApiAdminOsintHealth,
   type ApiAdminOsintLog,
@@ -40,10 +43,11 @@ import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { AdminBroadcastsTab } from '../components/admin/AdminBroadcastsTab';
 import { usePageScrollLock } from '../utils/scrollLock';
 import { cn } from '../utils/format';
 
-type AdminTab = 'overview' | 'users' | 'orders' | 'licenses' | 'osint' | 'audit';
+type AdminTab = 'overview' | 'users' | 'orders' | 'licenses' | 'osint' | 'broadcasts' | 'audit';
 
 const ORDER_STATUS_STYLES: Record<string, string> = {
   paid: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35',
@@ -71,6 +75,8 @@ export function AdminPage() {
   const [auditLogs, setAuditLogs] = useState<ApiAuditLog[]>([]);
   const [osintLogs, setOsintLogs] = useState<ApiAdminOsintLog[]>([]);
   const [tokenRequests, setTokenRequests] = useState<ApiTokenRequest[]>([]);
+  const [notifications, setNotifications] = useState<ApiAdminNotificationRow[]>([]);
+  const [broadcastPresetUserId, setBroadcastPresetUserId] = useState<string | null>(null);
   const [osintHealth, setOsintHealth] = useState<ApiAdminOsintHealth | null>(null);
   const [checkingOsintHealth, setCheckingOsintHealth] = useState(false);
 
@@ -119,6 +125,7 @@ export function AdminPage() {
       setAuditLogs(data.auditLogs);
       setOsintLogs(data.osintLogs || []);
       setTokenRequests(data.tokenRequests || []);
+      setNotifications(data.notifications || []);
       setLastUpdatedAt(new Date());
       setInitialLoaded(true);
     } catch (err) {
@@ -435,6 +442,14 @@ export function AdminPage() {
       label: 'OSINT',
       icon: SearchCheck,
       count: pendingTokenRequestsCount > 0 ? pendingTokenRequestsCount : osintLogs.length,
+    },
+    {
+      id: 'broadcasts',
+      label: 'Broadcasts',
+      icon: Megaphone,
+      count: notifications.filter(
+        (n) => n.active && (!n.expiresAt || new Date(n.expiresAt).getTime() > Date.now())
+      ).length,
     },
     { id: 'audit', label: 'Audit Log', icon: Activity, count: auditLogs.length },
   ];
@@ -821,6 +836,18 @@ export function AdminPage() {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBroadcastPresetUserId(u.id);
+                              setTab('broadcasts');
+                            }}
+                            title={`Send personal message or pop-up to ${u.name}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:border-red-500/45 hover:bg-red-500/14 hover:text-white"
+                          >
+                            <MessageSquarePlus className="h-3 w-3 text-red-400" />
+                            Notify
+                          </button>
                           <button
                             type="button"
                             onClick={() => setSelectedUser(u)}
@@ -1393,6 +1420,18 @@ export function AdminPage() {
           </div>
         )}
 
+        {/* 5b. BROADCASTS, POP-UPS & PERSONAL NOTIFICATIONS */}
+        {tab === 'broadcasts' && (
+          <AdminBroadcastsTab
+            users={users}
+            notifications={notifications}
+            setNotifications={setNotifications}
+            presetTargetUserId={broadcastPresetUserId}
+            onPresetConsumed={() => setBroadcastPresetUserId(null)}
+            onRefreshAll={loadAll}
+          />
+        )}
+
         {/* 6. AUDIT LOG */}
         {tab === 'audit' && (
           <div className="blaze-glass rounded-3xl p-5 sm:p-6">
@@ -1545,6 +1584,22 @@ export function AdminPage() {
                     Apply
                   </button>
                 </form>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = selectedUser.id;
+                    setSelectedUser(null);
+                    setBroadcastPresetUserId(id);
+                    setTab('broadcasts');
+                  }}
+                  className="btn-crimson inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold text-white"
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  Send Personal Message / Pop-Up
+                </button>
               </div>
 
               {selectedUser.id !== user.id && (
