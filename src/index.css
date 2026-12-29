@@ -959,29 +959,54 @@ body.lightbox-open .mobile-dock-root {
   transition: opacity 260ms ease;
 }
 
-/* Returning-client architectural nameplate strip (obsidian-crimson + laser hairline) */
+/* Returning-client architectural keycard nameplate (obsidian-crimson + chrome sheen + laser) */
 .ax-nameplate {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 18px 40px -22px rgba(0, 0, 0, 0.95),
-    0 0 28px -18px rgba(239, 68, 68, 0.45);
-  transition: border-color 260ms ease, box-shadow 260ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 0 rgba(239, 68, 68, 0.12),
+    0 22px 48px -22px rgba(0, 0, 0, 0.96),
+    0 0 34px -18px rgba(239, 68, 68, 0.55);
+  transition: border-color 260ms ease, box-shadow 260ms ease, transform 260ms ease;
 }
 
 .ax-nameplate:hover {
-  border-color: rgba(239, 68, 68, 0.36);
+  border-color: rgba(248, 113, 113, 0.45);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 20px 44px -20px rgba(0, 0, 0, 0.95),
-    0 0 38px -16px rgba(239, 68, 68, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 26px 56px -22px rgba(0, 0, 0, 0.98),
+    0 0 46px -14px rgba(239, 68, 68, 0.78);
+}
+
+.ax-nameplate-sheen::after {
+  content: "";
+  position: absolute;
+  inset: -40% -20%;
+  background: linear-gradient(
+    112deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.08) 49%,
+    rgba(248, 113, 113, 0.12) 52%,
+    transparent 62%
+  );
+  transform: translateX(-110%);
+  animation: ax-nameplate-sweep 6.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ax-nameplate-sweep {
+  0%, 15% {
+    transform: translateX(-110%);
+  }
+  42%, 100% {
+    transform: translateX(110%);
+  }
 }
 
 .ax-nameplate-spot {
   opacity: 0;
   background: radial-gradient(
-    220px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(239, 68, 68, 0.16),
-    transparent 65%
+    240px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(239, 68, 68, 0.22),
+    transparent 62%
   );
   transition: opacity 240ms ease;
 }
@@ -991,7 +1016,7 @@ body.lightbox-open .mobile-dock-root {
 }
 
 .ax-nameplate-laser {
-  background: rgba(239, 68, 68, 0.18);
+  background: rgba(239, 68, 68, 0.22);
   overflow: hidden;
 }
 
@@ -999,9 +1024,9 @@ body.lightbox-open .mobile-dock-root {
   content: "";
   position: absolute;
   inset: 0;
-  width: 38%;
-  background: linear-gradient(90deg, transparent, #ef4444, #fecaca, transparent);
-  animation: laser-glide 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, #ef4444, #fecaca, #ef4444, transparent);
+  animation: laser-glide 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Guarantee architectural grid cell spotlight hover */
