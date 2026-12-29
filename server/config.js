@@ -23,6 +23,19 @@ const cookieSecure =
       ? false
       : isProd || isVercel;
 
+const DEFAULT_VEHICLE_OSINT_URL =
+  'https://vehicle-paid-api.dohfyogisyidydydz.workers.dev/vehicle';
+const envVehicleUrl = (process.env.OSINT_VEHICLE_API_URL || '').trim();
+const resolvedVehicleUrl =
+  !envVehicleUrl || /arjunxcybersec\.site\.je/i.test(envVehicleUrl)
+    ? DEFAULT_VEHICLE_OSINT_URL
+    : envVehicleUrl;
+
+const isLegacyKeyedVehicleHost =
+  resolvedVehicleUrl !== DEFAULT_VEHICLE_OSINT_URL &&
+  Boolean((process.env.OSINT_VEHICLE_API_KEY || '').trim()) &&
+  Boolean((process.env.OSINT_VEHICLE_API_TOKEN || '').trim());
+
 export const CONFIG = {
   isProd,
   isVercel,
@@ -77,19 +90,19 @@ export const CONFIG = {
     dbName: (process.env.MONGODB_DB_NAME || 'arjunx').trim(),
   },
   osint: {
-    vehicleApiUrl: (process.env.OSINT_VEHICLE_API_URL || '').trim(),
-    vehicleApiKey: (process.env.OSINT_VEHICLE_API_KEY || '').trim(),
-    vehicleApiToken: (process.env.OSINT_VEHICLE_API_TOKEN || '').trim(),
+    vehicleApiUrl: resolvedVehicleUrl,
+    vehicleApiKey: isLegacyKeyedVehicleHost ? (process.env.OSINT_VEHICLE_API_KEY || '').trim() : '',
+    vehicleApiToken: isLegacyKeyedVehicleHost
+      ? (process.env.OSINT_VEHICLE_API_TOKEN || '').trim()
+      : '',
   },
 };
 
 export function hasVehicleOsint() {
-  return Boolean(
-    CONFIG.osint.vehicleApiUrl &&
-      /^https:\/\//.test(CONFIG.osint.vehicleApiUrl) &&
-      CONFIG.osint.vehicleApiKey &&
-      CONFIG.osint.vehicleApiToken
-  );
+  if (!CONFIG.osint.vehicleApiUrl || !/^https:\/\//.test(CONFIG.osint.vehicleApiUrl)) {
+    return false;
+  }
+  return true;
 }
 
 export function hasMongoDb() {

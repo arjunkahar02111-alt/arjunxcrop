@@ -226,14 +226,20 @@ export async function lookupVehicleOsint(rawNumber) {
     };
   }
 
-  targetUrl.searchParams.set('api_key', CONFIG.osint.vehicleApiKey);
-  targetUrl.searchParams.set('token', CONFIG.osint.vehicleApiToken);
-  targetUrl.searchParams.set('number', normalized);
+  // Support both direct `?vnum=` Workers endpoints and optional legacy keyed endpoints.
+  const useKeyedMode = Boolean(CONFIG.osint.vehicleApiKey && CONFIG.osint.vehicleApiToken);
+  if (useKeyedMode) {
+    targetUrl.searchParams.set('api_key', CONFIG.osint.vehicleApiKey);
+    targetUrl.searchParams.set('token', CONFIG.osint.vehicleApiToken);
+    targetUrl.searchParams.set('number', normalized);
+  } else {
+    targetUrl.searchParams.set('vnum', normalized);
+  }
 
   try {
     const res = await fetch(targetUrl.toString(), {
       method: 'GET',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(12000),
       headers: {
         Accept: 'application/json, text/plain;q=0.9',
         'User-Agent': 'ArjunXCorporation-OSINT-Proxy/1.0',
@@ -297,19 +303,65 @@ export async function lookupVehicleOsint(rawNumber) {
       };
     }
 
+    // Handle structured Workers API error / not-found payloads without charging user tokens
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      (parsed.status === 'error' ||
+        parsed.data?.success === false ||
+        ('data' in parsed && parsed.data === null))
+    ) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'OSINT_NO_RECORD',
+        error:
+          typeof parsed.data?.message === 'string'
+            ? parsed.data.message
+            : typeof parsed.message === 'string'
+              ? parsed.message
+              : 'No vehicle record found for that registration number.',
+      };
+    }
+
+    // Sanitize internal upstream metadata before sending to clients
+    let sanitizedData = parsed;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const clone = { ...parsed };
+      delete clone.developer;
+      if (clone.data && typeof clone.data === 'object') {
+        const inner = { ...clone.data };
+        delete inner.ACDAM;
+        delete inner.assigned_to_id;
+        delete inner.lead_flow_type;
+        if (inner.car_info && typeof inner.car_info === 'object') {
+          const car = { ...inner.car_info };
+          delete car._tf_vehicle_id;
+          delete car._tf_product_code;
+          inner.car_info = car;
+        }
+        clone.data = inner;
+      }
+      sanitizedData = clone;
+    }
+
     const fetchedAt = new Date().toISOString();
     if (vehicleCache.size >= VEHICLE_CACHE_MAX) {
       const oldestKey = vehicleCache.keys().next().value;
       if (oldestKey) vehicleCache.delete(oldestKey);
     }
-    vehicleCache.set(normalized, { data: parsed, fetchedAt, expiresAt: now + VEHICLE_CACHE_TTL_MS });
+    vehicleCache.set(normalized, {
+      data: sanitizedData,
+      fetchedAt,
+      expiresAt: now + VEHICLE_CACHE_TTL_MS,
+    });
 
     return {
       ok: true,
       query: normalized,
-      cached: false,
+      cached: Boolean(parsed.source === 'kv_cache'),
       fetchedAt,
-      data: parsed,
+      data: sanitizedData,
     };
   } catch (err) {
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
