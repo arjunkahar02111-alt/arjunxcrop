@@ -239,6 +239,21 @@ export function AdminPage() {
     });
   }, [licenses, licenseQuery, licenseStatusFilter]);
 
+  const filteredOsintLogs = useMemo(() => {
+    const q = osintQuery.trim().toLowerCase();
+    return osintLogs.filter((l) => {
+      if (osintStatusFilter !== 'all' && l.status !== osintStatusFilter) return false;
+      if (!q) return true;
+      return (
+        l.query.toLowerCase().includes(q) ||
+        l.userName.toLowerCase().includes(q) ||
+        l.userEmail.toLowerCase().includes(q) ||
+        (l.vehicleTitle || '').toLowerCase().includes(q) ||
+        (l.ownerName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [osintLogs, osintQuery, osintStatusFilter]);
+
   const copyText = async (val: string) => {
     try {
       await navigator.clipboard.writeText(val);
@@ -424,21 +439,6 @@ export function AdminPage() {
     { id: 'audit', label: 'Audit Log', icon: Activity, count: auditLogs.length },
   ];
 
-  const filteredOsintLogs = useMemo(() => {
-    const q = osintQuery.trim().toLowerCase();
-    return osintLogs.filter((l) => {
-      if (osintStatusFilter !== 'all' && l.status !== osintStatusFilter) return false;
-      if (!q) return true;
-      return (
-        l.query.toLowerCase().includes(q) ||
-        l.userName.toLowerCase().includes(q) ||
-        l.userEmail.toLowerCase().includes(q) ||
-        (l.vehicleTitle || '').toLowerCase().includes(q) ||
-        (l.ownerName || '').toLowerCase().includes(q)
-      );
-    });
-  }, [osintLogs, osintQuery, osintStatusFilter]);
-
   const osintSuccessCount = osintLogs.filter((l) => l.status === 'success').length;
   const osintTokensSpent = osintLogs.reduce((sum, l) => sum + (l.tokensCharged || 0), 0);
 
@@ -581,6 +581,32 @@ export function AdminPage() {
         {/* 1. OVERVIEW */}
         {initialLoaded && tab === 'overview' && (
           <div className="space-y-6">
+            {pendingTokenRequestsCount > 0 && (
+              <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/[0.09] px-5 py-4 sm:flex-row sm:items-center">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/15 text-amber-300">
+                    <Coins className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold text-amber-100">
+                      {pendingTokenRequestsCount} pending OSINT token{' '}
+                      {pendingTokenRequestsCount === 1 ? 'request' : 'requests'} awaiting review
+                    </p>
+                    <p className="text-xs text-amber-200/80">
+                      Approve or reject member top-up requests from the OSINT console.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('osint')}
+                  className="btn-crimson shrink-0 rounded-full px-5 py-2 text-xs font-bold text-white"
+                >
+                  Review Requests →
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <SpotlightCard className="p-5">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
@@ -822,7 +848,7 @@ export function AdminPage() {
                   ))}
                   {filteredUsers.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="px-5 py-10 text-center text-zinc-500">
+                      <td colSpan={9} className="px-5 py-10 text-center text-zinc-500">
                         No users match your filter.
                       </td>
                     </tr>
@@ -1165,9 +1191,17 @@ export function AdminPage() {
                     </span>
                   )}
                 </div>
-                <span className="font-mono text-[11px] text-zinc-500">
-                  {tokenRequests.length} total
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    {tokenRequests.length} total
+                  </span>
+                  <a
+                    href={api.admin.exportUrl('token-requests')}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
+                  >
+                    <Download className="h-3 w-3" /> Export CSV
+                  </a>
+                </div>
               </div>
 
               {tokenRequests.length === 0 ? (
@@ -1273,9 +1307,17 @@ export function AdminPage() {
                     <option value="error">Error</option>
                   </select>
                 </div>
-                <span className="font-mono text-[11px] text-zinc-400">
-                  {filteredOsintLogs.length} entries
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-[11px] text-zinc-400">
+                    {filteredOsintLogs.length} entries
+                  </span>
+                  <a
+                    href={api.admin.exportUrl('osint')}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export CSV
+                  </a>
+                </div>
               </div>
 
               <div className="overflow-x-auto">

@@ -224,11 +224,38 @@ export function CommandPalette() {
       // Keep default open view focused & crisp (no wall of FAQs)
       return items.filter((item) => item.group !== 'FAQ');
     }
-    return items.filter((item) => {
+    const matches = items.filter((item) => {
       const hay = `${item.label} ${item.hint ?? ''} ${item.group} ${item.keywords ?? ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [items, query]);
+
+    // Detect vehicle registration plate queries (e.g. UP26R3009, PB 10 HS 2829)
+    const compactPlate = query.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const looksLikePlate =
+      compactPlate.length >= 5 &&
+      compactPlate.length <= 15 &&
+      /^[A-Z]{2}\d{1,2}[A-Z0-9]{1,8}$/.test(compactPlate) &&
+      /[A-Z]/.test(compactPlate) &&
+      /\d/.test(compactPlate);
+
+    if (looksLikePlate) {
+      const plateAction: CommandItem = {
+        id: `osint-plate-${compactPlate}`,
+        group: 'Actions',
+        label: `Lookup Vehicle ${compactPlate} in OSINT`,
+        hint: 'Jump straight to Vehicle Registration Console',
+        icon: SearchCheck,
+        meta: 'OSINT ↗',
+        run: () => {
+          setCommandOpen(false);
+          navigate(`/osint?plate=${encodeURIComponent(compactPlate)}#vehicle-lookup`);
+        },
+      };
+      return [plateAction, ...matches];
+    }
+
+    return matches;
+  }, [items, query, navigate, setCommandOpen]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -301,7 +328,7 @@ export function CommandPalette() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleInputKeyDown}
-                  placeholder="Jump to a solution, page, doc, or action..."
+                  placeholder="Search pages, solutions, or type a plate (e.g. UP26R3009)..."
                   className="w-full bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
                 />
                 <button

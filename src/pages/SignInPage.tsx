@@ -18,6 +18,7 @@ import { SITE_CONFIG } from '../data/siteConfig';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { setPageMeta } from '../utils/seo';
 import { cn } from '../utils/format';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
@@ -101,7 +102,10 @@ export function SignInPage() {
       forgot: 'Reset Password',
       reset: 'Set New Password',
     };
-    document.title = `${titles[mode]} — ${SITE_CONFIG.brandFull}`;
+    setPageMeta(
+      `${titles[mode]} — ${SITE_CONFIG.brandFull}`,
+      'Sign in or create your ArjunXCorporation account to manage orders, license keys, and receive 10 free OSINT tokens.'
+    );
   }, [mode]);
 
   useEffect(() => {

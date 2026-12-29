@@ -21,6 +21,7 @@ import { BrandMarquee } from '../components/effects/BrandMarquee';
 import { MagneticButton } from '../components/effects/MagneticButton';
 import { GuaranteeShowcase } from '../components/ui/GuaranteeShowcase';
 import { WelcomeBackBar } from '../components/ui/WelcomeBackBar';
+import { setPageMeta } from '../utils/seo';
 
 function ReviewCard({ item }: { item: TestimonialItem }) {
   return (
@@ -56,7 +57,10 @@ export function HomePage() {
   const [cursorGlow, setCursorGlow] = useState({ x: 50, y: 40 });
 
   useEffect(() => {
-    document.title = `${SITE_CONFIG.brandFull} — ${SITE_CONFIG.tagline}`;
+    setPageMeta(
+      `${SITE_CONFIG.brandFull} — ${SITE_CONFIG.tagline}`,
+      'Digital suites, automation tools, authorized vehicle OSINT lookup, and instant license delivery backed by our on-time money-back guarantee.'
+    );
     const timer = window.setInterval(() => {
       setPhraseIndex((prev) => (prev + 1) % SITE_CONFIG.heroRotatingPhrases.length);
     }, 2800);

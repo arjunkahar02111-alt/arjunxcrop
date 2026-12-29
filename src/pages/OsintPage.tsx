@@ -23,13 +23,17 @@ import {
 } from '../data/osintConfig';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 import { VehicleOsintConsole } from '../components/ui/VehicleOsintConsole';
+import { setPageMeta } from '../utils/seo';
 import { cn } from '../utils/format';
 
 export function OsintPage() {
   const [activeDocTab, setActiveDocTab] = useState(OSINT_DOC_TABS[0].id);
 
   useEffect(() => {
-    document.title = `OSINT Services — ${SITE_CONFIG.brandFull}`;
+    setPageMeta(
+      `OSINT Services — ${SITE_CONFIG.brandFull}`,
+      'Authorized vehicle registration lookup with live model imagery, policy expiry tracking, side-by-side comparison, and documented AUP.'
+    );
   }, []);
 
   const currentTab = OSINT_DOC_TABS.find((tab) => tab.id === activeDocTab) ?? OSINT_DOC_TABS[0];

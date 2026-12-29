@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, Search } from 'lucide-react';
 import { FAQ_ITEMS, SITE_CONFIG } from '../data/siteConfig';
+import { setPageMeta } from '../utils/seo';
 import { cn } from '../utils/format';
 
 export function FaqPage() {
@@ -9,7 +10,10 @@ export function FaqPage() {
   const [query, setQuery] = useState('');
 
   useEffect(() => {
-    document.title = `FAQ — ${SITE_CONFIG.brandFull}`;
+    setPageMeta(
+      `FAQ — ${SITE_CONFIG.brandFull}`,
+      'Answers on delivery windows, money-back guarantee, live currencies, licensing, OSINT tokens, and Discord support.'
+    );
   }, []);
 
   const filtered = FAQ_ITEMS.filter(

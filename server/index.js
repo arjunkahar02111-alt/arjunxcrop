@@ -657,6 +657,27 @@ const tokenRequestLimiter = rateLimit({
   message: { error: 'Too many requests. Please wait a minute and try again.' },
 });
 
+app.get('/api/osint/logs/mine', requireAuth, (req, res) => {
+  const logs = [...(readDb().osintLogs || [])]
+    .filter((l) => l.userId === req.user.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 50)
+    .map((l) => ({
+      id: l.id,
+      query: l.query,
+      vehicleTitle: l.vehicleTitle || null,
+      ownerName: l.ownerName || null,
+      status: l.status,
+      tokensCharged: l.tokensCharged || 0,
+      remainingTokens: l.remainingTokens ?? 0,
+      cached: Boolean(l.cached),
+      latencyMs: l.latencyMs ?? null,
+      note: l.note || null,
+      createdAt: l.createdAt,
+    }));
+  return res.json({ logs });
+});
+
 app.get('/api/osint/token-requests/mine', requireAuth, (req, res) => {
   const requests = [...(readDb().tokenRequests || [])]
     .filter((r) => r.userId === req.user.id)
@@ -2096,6 +2117,52 @@ app.get('/api/admin/export/:type', requireAuth, requireAdmin, (req, res) => {
       ])
     );
     filename = 'arjunx-licenses.csv';
+  } else if (type === 'osint') {
+    const rows = [...(db.osintLogs || [])].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    csv = toCsv(
+      ['Time', 'User', 'Email', 'Plate', 'Vehicle', 'Owner', 'Status', 'HTTP Status', 'Tokens Charged', 'Remaining Balance', 'Cached', 'Latency (ms)', 'Note'],
+      rows.map((l) => [
+        l.createdAt,
+        l.userName || '',
+        l.userEmail || '',
+        l.query || '',
+        l.vehicleTitle || '',
+        l.ownerName || '',
+        l.status || '',
+        l.httpStatus ?? '',
+        l.tokensCharged ?? 0,
+        l.remainingTokens ?? 0,
+        l.cached ? 'yes' : 'no',
+        l.latencyMs ?? '',
+        l.note || '',
+      ])
+    );
+    filename = 'arjunx-osint-logs.csv';
+  } else if (type === 'token-requests') {
+    const rows = [...(db.tokenRequests || [])].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    csv = toCsv(
+      ['ID', 'User', 'Email', 'Requested Tokens', 'Granted Tokens', 'Status', 'Contact Handle', 'Note', 'Reminders', 'Last Reminded At', 'Resolved By', 'Resolved At', 'Created At'],
+      rows.map((r) => [
+        r.id,
+        r.userName || '',
+        r.userEmail || '',
+        r.requestedTokens ?? 0,
+        r.grantedTokens ?? '',
+        r.status || '',
+        r.contactHandle || '',
+        r.note || '',
+        r.reminderCount ?? 0,
+        r.lastRemindedAt || '',
+        r.resolvedBy || '',
+        r.resolvedAt || '',
+        r.createdAt || '',
+      ])
+    );
+    filename = 'arjunx-token-requests.csv';
   } else {
     return res.status(400).json({ error: 'Invalid export type.' });
   }

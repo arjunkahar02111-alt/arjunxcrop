@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { HelpCircle, Home, Info, Mail, Sparkles, User } from 'lucide-react';
+import { HelpCircle, Home, Mail, SearchCheck, Sparkles, User } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../utils/format';
@@ -12,7 +12,7 @@ export function MobileDock() {
   const items = [
     { to: '/', label: 'Home', icon: Home, active: pathname === '/' },
     { to: '/products', label: 'Solutions', icon: Sparkles, active: pathname.startsWith('/products') },
-    { to: '/about', label: 'About', icon: Info, active: pathname === '/about' },
+    { to: '/osint', label: 'OSINT', icon: SearchCheck, active: pathname.startsWith('/osint') },
     { to: '/faq', label: 'FAQ', icon: HelpCircle, active: pathname === '/faq' },
     { to: '/contact', label: 'Contact', icon: Mail, active: pathname === '/contact' },
     {

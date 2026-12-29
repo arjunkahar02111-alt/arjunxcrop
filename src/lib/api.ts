@@ -78,22 +78,25 @@ export interface ApiAdminOsintHealth {
   error: string | null;
 }
 
-export interface ApiAdminOsintLog {
+export interface ApiMemberOsintLog {
   id: string;
-  userId: string;
-  userName: string;
-  userEmail: string;
   query: string;
   vehicleTitle: string | null;
   ownerName: string | null;
   status: 'success' | 'not_found' | 'error';
-  httpStatus: number;
   tokensCharged: number;
   remainingTokens: number;
   cached: boolean;
   latencyMs: number | null;
   note: string | null;
   createdAt: string;
+}
+
+export interface ApiAdminOsintLog extends ApiMemberOsintLog {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  httpStatus: number;
 }
 
 export interface ApiDiscordCommunity {
@@ -293,6 +296,7 @@ export const api = {
       if (model) qs.set('model', model);
       return request<ApiVehicleImageResponse>(`/api/osint/vehicle-image?${qs.toString()}`);
     },
+    myLogs: () => request<{ logs: ApiMemberOsintLog[] }>('/api/osint/logs/mine'),
     myTokenRequests: () => request<{ requests: ApiTokenRequest[] }>('/api/osint/token-requests/mine'),
     createTokenRequest: (payload: {
       requestedTokens: number;
@@ -469,6 +473,7 @@ export const api = {
         body: JSON.stringify({ status }),
       }),
     audit: () => request<{ logs: ApiAuditLog[] }>('/api/admin/audit'),
-    exportUrl: (type: 'users' | 'orders' | 'licenses') => `/api/admin/export/${type}`,
+    exportUrl: (type: 'users' | 'orders' | 'licenses' | 'osint' | 'token-requests') =>
+      `/api/admin/export/${type}`,
   },
 };

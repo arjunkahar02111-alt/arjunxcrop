@@ -4,12 +4,16 @@ import { ArrowUpRight, Globe, Headset, Mail, Users } from 'lucide-react';
 import { SITE_CONFIG } from '../data/siteConfig';
 import { useStore } from '../context/StoreContext';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { setPageMeta } from '../utils/seo';
 
 export function ContactPage() {
   const { discordInfo } = useStore();
 
   useEffect(() => {
-    document.title = `Contact — ${SITE_CONFIG.brandFull}`;
+    setPageMeta(
+      `Contact — ${SITE_CONFIG.brandFull}`,
+      'Reach ArjunXCorporation directly through our verified Discord server, support email, and official portfolio.'
+    );
   }, []);
 
   const channels = [

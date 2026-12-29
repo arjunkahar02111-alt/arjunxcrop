@@ -64,9 +64,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CursorAura />
       <div className="blaze-grain pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
 
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[950] focus:rounded-full focus:border focus:border-red-500/60 focus:bg-[#120407] focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-[0_0_24px_rgba(239,68,68,0.5)] focus:outline-none"
+      >
+        Skip to main content
+      </a>
+
       <Navbar />
 
-      <main className="relative z-10 min-h-[calc(100vh-140px)]">
+      <main id="main-content" className="relative z-10 min-h-[calc(100vh-140px)] focus:outline-none">
         <motion.div
           key={pathname}
           initial={{ opacity: 0.92, y: 6 }}

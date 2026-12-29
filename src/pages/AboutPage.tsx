@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { ABOUT_STATS, SITE_CONFIG } from '../data/siteConfig';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
+import { setPageMeta } from '../utils/seo';
 
 function CountUpValue({
   value,
@@ -50,7 +51,10 @@ function CountUpValue({
 
 export function AboutPage() {
   useEffect(() => {
-    document.title = `About — ${SITE_CONFIG.brandFull}`;
+    setPageMeta(
+      `About — ${SITE_CONFIG.brandFull}`,
+      `Learn how ${SITE_CONFIG.brandFull} engineers high-contrast digital suites, automation tools, and transparent support.`
+    );
   }, []);
 
   return (

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowRightLeft,
   ArrowUpRight,
   Car,
   Check,
@@ -15,6 +16,7 @@ import {
   Info,
   Loader2,
   Lock,
+  Pin,
   Printer,
   RotateCcw,
   Search,
@@ -486,17 +488,34 @@ function sectionIcon(title: string) {
  * - Brushed metallic registration plate & real policy expiry progress indicator
  * - Key displacement/year/owner/seating stat strip + full field sweep + Print/PDF export
  */
+function getSectionFieldValue(sections: DossierSection[], sectionId: string, fieldKey: string): string {
+  const sec = sections.find((s) => s.id === sectionId);
+  const field = sec?.fields.find((f) => f.key === fieldKey);
+  return field?.value || '—';
+}
+
+interface PinnedDossier {
+  query: string;
+  hero: HeroMeta;
+  sections: DossierSection[];
+}
+
 export function VehicleOsintConsole() {
+  const [searchParams] = useSearchParams();
   const { user, isAuthenticated, appConfig, refreshAuth } = useAuth();
   const { setLightboxImage } = useStore();
   const { showToast } = useToast();
 
-  const [plate, setPlate] = useState('');
+  const [plate, setPlate] = useState(() => {
+    const pre = searchParams.get('plate') || '';
+    return pre.toUpperCase().replace(/[^A-Z0-9\s-]/g, '').slice(0, 18);
+  });
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [scanStageIdx, setScanStageIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ApiVehicleOsintResponse | null>(null);
+  const [pinnedVehicle, setPinnedVehicle] = useState<PinnedDossier | null>(null);
   const [vehiclePhoto, setVehiclePhoto] = useState<ApiVehicleImageResponse | null>(null);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState(false);
@@ -504,6 +523,17 @@ export function VehicleOsintConsole() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [buyModalOpen, setBuyModalOpen] = useState(false);
   const [recentPlates, setRecentPlates] = useState<string[]>(loadRecentPlates);
+
+  // Sync `?plate=` query param changes (e.g. jumping from Command Palette or Dashboard)
+  useEffect(() => {
+    const raw = searchParams.get('plate');
+    if (!raw) return;
+    const sanitized = raw.toUpperCase().replace(/[^A-Z0-9\s-]/g, '').slice(0, 18);
+    if (sanitized) {
+      setPlate(sanitized);
+      setError(null);
+    }
+  }, [searchParams]);
 
   const lookupCost = appConfig.osintVehicleCost ?? 10;
   const freeSignupTokens = appConfig.freeSignupTokens ?? 10;
@@ -1040,6 +1070,36 @@ export function VehicleOsintConsole() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => {
+                          if (!parsed.hero) return;
+                          if (pinnedVehicle?.query === result.query) {
+                            setPinnedVehicle(null);
+                            showToast({ title: 'Unpinned comparison vehicle', variant: 'info' });
+                          } else {
+                            setPinnedVehicle({
+                              query: result.query,
+                              hero: parsed.hero,
+                              sections: parsed.sections,
+                            });
+                            showToast({
+                              title: `Pinned ${formatPlateDisplay(result.query)}`,
+                              description: 'Run another lookup to compare side-by-side.',
+                              variant: 'success',
+                            });
+                          }
+                        }}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition',
+                          pinnedVehicle?.query === result.query
+                            ? 'border-red-400/70 bg-red-500/22 text-white'
+                            : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-red-500/45 hover:text-white'
+                        )}
+                      >
+                        <Pin className="h-3.5 w-3.5 text-red-400" />
+                        {pinnedVehicle?.query === result.query ? 'Pinned' : 'Compare'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={handleReset}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-transparent px-3.5 py-2 text-xs font-semibold text-zinc-400 transition hover:border-white/25 hover:text-white"
                       >
@@ -1168,6 +1228,122 @@ export function VehicleOsintConsole() {
                   </div>
                 )}
               </div>
+
+              {/* 1b. Side-by-Side Vehicle Compare Matrix */}
+              {pinnedVehicle && pinnedVehicle.query !== result.query && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="overflow-hidden rounded-2xl border border-red-500/30 bg-[#120407]/90"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-red-500/[0.07] px-5 py-3">
+                    <div className="flex items-center gap-2">
+                      <ArrowRightLeft className="h-4 w-4 text-red-400" />
+                      <h5 className="font-display text-xs font-bold tracking-[0.14em] text-white uppercase">
+                        Side-by-Side Comparison
+                      </h5>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPinnedVehicle(null)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-[10.5px] font-semibold text-zinc-300 transition hover:border-red-500/40 hover:text-white"
+                    >
+                      <X className="h-3 w-3" /> Dismiss
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[560px] text-left text-xs">
+                      <thead className="border-b border-white/[0.07] bg-black/35 font-mono text-[10.5px] tracking-wider uppercase">
+                        <tr>
+                          <th className="px-5 py-3 text-zinc-500">Attribute</th>
+                          <th className="px-4 py-3 text-red-300">
+                            {formatPlateDisplay(pinnedVehicle.query)} (Pinned)
+                          </th>
+                          <th className="px-4 py-3 text-white">
+                            {formatPlateDisplay(result.query)} (Current)
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.05]">
+                        {[
+                          { label: 'Vehicle', a: pinnedVehicle.hero.title, b: parsed.hero.title },
+                          {
+                            label: 'Variant',
+                            a: pinnedVehicle.hero.variant || '—',
+                            b: parsed.hero.variant || '—',
+                          },
+                          {
+                            label: 'Mfg Year',
+                            a: getSectionFieldValue(pinnedVehicle.sections, 'vehicle-details', 'mfgYear'),
+                            b: getSectionFieldValue(parsed.sections, 'vehicle-details', 'mfgYear'),
+                          },
+                          {
+                            label: 'Fuel Type',
+                            a: getSectionFieldValue(pinnedVehicle.sections, 'vehicle-details', 'fuel'),
+                            b: getSectionFieldValue(parsed.sections, 'vehicle-details', 'fuel'),
+                          },
+                          {
+                            label: 'Displacement',
+                            a: getSectionFieldValue(pinnedVehicle.sections, 'vehicle-details', 'cc'),
+                            b: getSectionFieldValue(parsed.sections, 'vehicle-details', 'cc'),
+                          },
+                          {
+                            label: 'Seating',
+                            a: getSectionFieldValue(pinnedVehicle.sections, 'vehicle-details', 'seats'),
+                            b: getSectionFieldValue(parsed.sections, 'vehicle-details', 'seats'),
+                          },
+                          {
+                            label: 'Owner Count',
+                            a: getSectionFieldValue(pinnedVehicle.sections, 'owner-details', 'ownerCount'),
+                            b: getSectionFieldValue(parsed.sections, 'owner-details', 'ownerCount'),
+                          },
+                          {
+                            label: 'RTO',
+                            a: getSectionFieldValue(pinnedVehicle.sections, 'vehicle-details', 'rto'),
+                            b: getSectionFieldValue(parsed.sections, 'vehicle-details', 'rto'),
+                          },
+                          {
+                            label: 'Policy Expiry',
+                            a: pinnedVehicle.hero.policyExpiry
+                              ? `${pinnedVehicle.hero.policyExpiry.dateStr} (${pinnedVehicle.hero.policyExpiry.expired ? 'Expired' : `${pinnedVehicle.hero.policyExpiry.daysDelta}d left`})`
+                              : '—',
+                            b: parsed.hero.policyExpiry
+                              ? `${parsed.hero.policyExpiry.dateStr} (${parsed.hero.policyExpiry.expired ? 'Expired' : `${parsed.hero.policyExpiry.daysDelta}d left`})`
+                              : '—',
+                          },
+                          {
+                            label: 'Claim Filed',
+                            a: getSectionFieldValue(pinnedVehicle.sections, 'previous-policy', 'claimFiled'),
+                            b: getSectionFieldValue(parsed.sections, 'previous-policy', 'claimFiled'),
+                          },
+                        ].map((row) => (
+                          <tr key={row.label} className="hover:bg-white/[0.02]">
+                            <td className="px-5 py-2.5 font-mono text-[10.5px] tracking-wider text-zinc-500 uppercase">
+                              {row.label}
+                            </td>
+                            <td
+                              className={cn(
+                                'px-4 py-2.5 font-medium',
+                                row.a !== row.b ? 'text-red-200' : 'text-zinc-300'
+                              )}
+                            >
+                              {row.a}
+                            </td>
+                            <td
+                              className={cn(
+                                'px-4 py-2.5 font-medium',
+                                row.a !== row.b ? 'text-white' : 'text-zinc-300'
+                              )}
+                            >
+                              {row.b}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </motion.div>
+              )}
 
               {/* 2. Section filter tabs */}
               {parsed.sections.length > 1 && (

@@ -9,6 +9,7 @@ import { AnimatedPrice } from '../components/effects/AnimatedPrice';
 import { TiltCard } from '../components/effects/TiltCard';
 import { BrandMark } from '../components/ui/BrandMark';
 import { readVisitRecord } from '../utils/visitTracker';
+import { setPageMeta } from '../utils/seo';
 import { cn } from '../utils/format';
 
 const CATEGORIES: Array<'All' | ProductItem['category']> = ['All', 'Flagship', 'Automation', 'Utility'];
@@ -20,7 +21,10 @@ export function ProductsPage() {
   const [recentProducts, setRecentProducts] = useState<ProductItem[]>([]);
 
   useEffect(() => {
-    document.title = `${t.featuredPanels} — ${SITE_CONFIG.brandFull}`;
+    setPageMeta(
+      `${t.featuredPanels} — ${SITE_CONFIG.brandFull}`,
+      `Explore ${SITE_CONFIG.brandFull} digital suites, automation engines, and UI/UX toolkits with live currency pricing.`
+    );
     const record = readVisitRecord();
     if (record?.recentSlugs?.length) {
       const matched = record.recentSlugs

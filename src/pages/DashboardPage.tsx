@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  ArrowUpRight,
   Check,
   Coins,
   Copy,
+  History,
   KeyRound,
   Loader2,
   LogOut,
@@ -13,7 +15,12 @@ import {
   Users,
 } from 'lucide-react';
 import { SITE_CONFIG } from '../data/siteConfig';
-import { api, type ApiAdminOverview, type ApiOrder } from '../lib/api';
+import {
+  api,
+  type ApiAdminOverview,
+  type ApiMemberOsintLog,
+  type ApiOrder,
+} from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
@@ -28,6 +35,8 @@ export function DashboardPage() {
 
   const [orders, setOrders] = useState<ApiOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [osintLogs, setOsintLogs] = useState<ApiMemberOsintLog[]>([]);
+  const [osintLogsLoading, setOsintLogsLoading] = useState(true);
   const [adminOverview, setAdminOverview] = useState<ApiAdminOverview | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -52,13 +61,16 @@ export function DashboardPage() {
     let active = true;
     (async () => {
       setOrdersLoading(true);
-      try {
-        const res = await api.orders.list();
-        if (active) setOrders(res.orders);
-      } catch {
-        // leave empty
-      } finally {
-        if (active) setOrdersLoading(false);
+      setOsintLogsLoading(true);
+      const [ordersRes, logsRes] = await Promise.allSettled([
+        api.orders.list(),
+        api.osint.myLogs(),
+      ]);
+      if (active) {
+        if (ordersRes.status === 'fulfilled') setOrders(ordersRes.value.orders);
+        if (logsRes.status === 'fulfilled') setOsintLogs(logsRes.value.logs);
+        setOrdersLoading(false);
+        setOsintLogsLoading(false);
       }
 
       if (user.role === 'admin') {
@@ -346,6 +358,91 @@ export function DashboardPage() {
               </div>
             ))
           )}
+
+          {/* Cross-device MongoDB-synced OSINT Lookup History */}
+          <div className="pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-xl font-bold text-white">
+                <History className="h-4.5 w-4.5 text-red-400" />
+                OSINT Search History
+              </h2>
+              <Link
+                to="/osint#vehicle-lookup"
+                className="font-mono text-[11px] font-semibold tracking-wider text-red-400 uppercase transition hover:text-red-300"
+              >
+                New Lookup ↗
+              </Link>
+            </div>
+
+            {osintLogsLoading ? (
+              <div className="blaze-glass mt-4 flex items-center justify-center rounded-2xl p-10">
+                <Loader2 className="h-5 w-5 animate-spin text-red-400" />
+              </div>
+            ) : osintLogs.length === 0 ? (
+              <div className="blaze-glass mt-4 rounded-2xl p-8 text-center">
+                <p className="text-sm text-zinc-400">No vehicle lookups recorded yet.</p>
+                <Link
+                  to="/osint#vehicle-lookup"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-red-500/35 bg-red-500/12 px-4 py-1.5 text-xs font-semibold text-red-200 transition hover:border-red-400 hover:bg-red-500/22 hover:text-white"
+                >
+                  Open OSINT Console
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <div className="blaze-glass mt-4 overflow-hidden rounded-2xl">
+                <div className="divide-y divide-white/[0.06]">
+                  {osintLogs.slice(0, 15).map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition hover:bg-white/[0.025]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-bold tracking-wider text-white">
+                            {log.query}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${
+                              log.status === 'success'
+                                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                                : log.status === 'not_found'
+                                  ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                                  : 'bg-red-500/15 text-red-300 ring-1 ring-red-500/35'
+                            }`}
+                          >
+                            {log.status === 'not_found' ? 'Not Found' : log.status}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-zinc-400">
+                          {log.vehicleTitle || log.note || 'Vehicle lookup'}
+                          {log.ownerName ? ` · ${log.ownerName}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-3">
+                        <div className="text-right font-mono">
+                          <p className="text-[11px] font-semibold text-zinc-200 tabular-nums">
+                            {log.tokensCharged > 0 ? `-${log.tokensCharged} tok` : '0 tok'}
+                          </p>
+                          <p className="text-[10px] text-zinc-500">
+                            {new Date(log.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <Link
+                          to={`/osint?plate=${encodeURIComponent(log.query)}#vehicle-lookup`}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[11px] font-semibold text-zinc-200 transition hover:border-red-500/45 hover:bg-red-500/14 hover:text-white"
+                        >
+                          Open
+                          <ArrowUpRight className="h-3 w-3 text-red-400" />
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Security / change password */}
