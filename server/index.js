@@ -17,6 +17,7 @@ import {
 } from './config.js';
 import { CATALOG_PRODUCTS, CURRENCY_RATES, resolveCatalogItem } from './catalog.js';
 import {
+  checkVehicleOsintHealth,
   fetchDiscordCommunity,
   fetchLiveFxRates,
   lookupVehicleOsint,
@@ -515,12 +516,45 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
   }
 
   const result = await lookupVehicleOsint(parsed.data.number);
+  const normalizedQuery = parsed.data.number.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
   if (!result.ok) {
+    await mutateDb((db) => {
+      if (!Array.isArray(db.osintLogs)) db.osintLogs = [];
+      db.osintLogs.push({
+        id: randomId(),
+        userId: req.user.id,
+        userName: req.user.name,
+        userEmail: req.user.email,
+        query: normalizedQuery,
+        vehicleTitle: null,
+        ownerName: null,
+        status: result.status === 404 ? 'not_found' : 'error',
+        httpStatus: result.status || 502,
+        tokensCharged: 0,
+        remainingTokens: currentBalance,
+        cached: false,
+        latencyMs: result.latencyMs ?? null,
+        note: result.error || null,
+        createdAt: new Date().toISOString(),
+      });
+    });
     return res.status(result.status || 502).json({
       error: result.error,
       code: result.code,
     });
   }
+
+  // Extract concise summary for admin audit logs
+  const carInfo = result.data?.data?.car_info;
+  const vd = carInfo?.vehicleDetails || {};
+  const cd = carInfo?.customerDetails || {};
+  const vehicleTitle = [vd.make, vd.model].filter(Boolean).join(' ').trim() || null;
+  const ownerName = typeof cd.fullName === 'string' && cd.fullName.trim() ? cd.fullName.trim() : null;
+  const upstreamNote =
+    typeof result.data?.data?.message === 'string' && result.data.data.success === false
+      ? result.data.data.message
+      : null;
 
   // Atomically deduct 10 tokens ONLY after a successful lookup result
   const chargeOutcome = await mutateDb((db) => {
@@ -532,6 +566,24 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
     }
     const remainingTokens = latestBalance - OSINT_VEHICLE_COST;
     target.osintTokens = remainingTokens;
+    if (!Array.isArray(db.osintLogs)) db.osintLogs = [];
+    db.osintLogs.push({
+      id: randomId(),
+      userId: target.id,
+      userName: target.name,
+      userEmail: target.email,
+      query: result.query,
+      vehicleTitle,
+      ownerName,
+      status: 'success',
+      httpStatus: 200,
+      tokensCharged: OSINT_VEHICLE_COST,
+      remainingTokens,
+      cached: Boolean(result.cached),
+      latencyMs: result.latencyMs ?? null,
+      note: upstreamNote,
+      createdAt: new Date().toISOString(),
+    });
     appendAudit(db, {
       actorEmail: target.email,
       action: 'osint.vehicle.lookup',
@@ -556,6 +608,8 @@ app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
     query: result.query,
     cached: result.cached,
     fetchedAt: result.fetchedAt,
+    latencyMs: result.latencyMs ?? null,
+    note: upstreamNote,
     data: result.data,
     tokensCharged: OSINT_VEHICLE_COST,
     remainingTokens: chargeOutcome.remainingTokens,
@@ -1451,6 +1505,9 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
   const auditLogs = [...(db.auditLogs || [])]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 120);
+  const osintLogs = [...(db.osintLogs || [])]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 250);
 
   return res.json({
     overview: buildOverviewData(db),
@@ -1458,7 +1515,35 @@ app.get('/api/admin/bootstrap', requireAuth, requireAdmin, (_req, res) => {
     orders,
     licenses,
     auditLogs,
+    osintLogs,
   });
+});
+
+app.get('/api/admin/osint/health', requireAuth, requireAdmin, async (_req, res) => {
+  const health = await checkVehicleOsintHealth();
+  return res.json(health);
+});
+
+app.get('/api/admin/osint/logs', requireAuth, requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const status = String(req.query.status || 'all').toLowerCase();
+  let logs = [...(readDb().osintLogs || [])].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  if (q) {
+    logs = logs.filter(
+      (l) =>
+        (l.query || '').toLowerCase().includes(q) ||
+        (l.userName || '').toLowerCase().includes(q) ||
+        (l.userEmail || '').toLowerCase().includes(q) ||
+        (l.vehicleTitle || '').toLowerCase().includes(q) ||
+        (l.ownerName || '').toLowerCase().includes(q)
+    );
+  }
+  if (['success', 'not_found', 'error'].includes(status)) {
+    logs = logs.filter((l) => l.status === status);
+  }
+  return res.json({ logs: logs.slice(0, 250) });
 });
 
 app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {

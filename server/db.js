@@ -6,7 +6,7 @@ import { CONFIG, hasMongoDb } from './config.js';
 const DB_FILE = path.join(CONFIG.dataDir, 'arjunx-db.json');
 
 const EMPTY_STATE = {
-  version: 2,
+  version: 3,
   users: [],
   sessions: [],
   revokedSessionIds: [],
@@ -14,6 +14,7 @@ const EMPTY_STATE = {
   orders: [],
   passwordResets: [],
   auditLogs: [],
+  osintLogs: [],
 };
 
 let state = structuredClone(EMPTY_STATE);
@@ -52,6 +53,8 @@ async function getMongoDb() {
         db.collection('orders').createIndex({ orderNumber: 1 }, { unique: true }).catch(() => {}),
         db.collection('orders').createIndex({ userId: 1 }).catch(() => {}),
         db.collection('audit_logs').createIndex({ createdAt: -1 }).catch(() => {}),
+        db.collection('osint_logs').createIndex({ createdAt: -1 }).catch(() => {}),
+        db.collection('osint_logs').createIndex({ userId: 1 }).catch(() => {}),
       ]);
       return db;
     });
@@ -64,7 +67,7 @@ async function getMongoDb() {
 
 async function loadFromMongo() {
   const db = await getMongoDb();
-  const [users, sessions, revoked, carts, orders, resets, auditLogs] = await Promise.all([
+  const [users, sessions, revoked, carts, orders, resets, auditLogs, osintLogs] = await Promise.all([
     db.collection('users').find({}).toArray(),
     db.collection('sessions').find({}).toArray(),
     db.collection('revoked_sessions').find({}).toArray(),
@@ -72,6 +75,7 @@ async function loadFromMongo() {
     db.collection('orders').find({}).toArray(),
     db.collection('password_resets').find({}).toArray(),
     db.collection('audit_logs').find({}).sort({ createdAt: -1 }).limit(500).toArray(),
+    db.collection('osint_logs').find({}).sort({ createdAt: -1 }).limit(500).toArray(),
   ]);
 
   const cartsMap = {};
@@ -80,7 +84,7 @@ async function loadFromMongo() {
   }
 
   state = {
-    version: 2,
+    version: 3,
     users: users.map(stripMongoId),
     sessions: sessions.map(stripMongoId),
     revokedSessionIds: revoked.map((r) => String(r._id)),
@@ -88,6 +92,7 @@ async function loadFromMongo() {
     orders: orders.map(stripMongoId),
     passwordResets: resets.map(stripMongoId),
     auditLogs: auditLogs.map(stripMongoId).reverse(),
+    osintLogs: osintLogs.map(stripMongoId).reverse(),
   };
   mongoReady = true;
   mongoLastSyncAt = Date.now();
@@ -104,6 +109,7 @@ function snapshotIds(s) {
     orders: new Set(s.orders.map((o) => o.id)),
     resets: new Set(s.passwordResets.map((r) => r.id)),
     auditLogs: new Set(s.auditLogs.map((a) => a.id)),
+    osintLogs: new Set((s.osintLogs || []).map((l) => l.id)),
   };
 }
 
@@ -158,6 +164,7 @@ async function flushDiffToMongo(prevIds) {
     syncArrayDiff(db.collection('orders'), state.orders, prevIds.orders, (o) => o.id),
     syncArrayDiff(db.collection('password_resets'), state.passwordResets, prevIds.resets, (r) => r.id),
     syncArrayDiff(db.collection('audit_logs'), state.auditLogs, prevIds.auditLogs, (a) => a.id),
+    syncArrayDiff(db.collection('osint_logs'), state.osintLogs || [], prevIds.osintLogs, (l) => l.id),
   ];
   await Promise.all(tasks);
   mongoLastSyncAt = Date.now();
@@ -184,7 +191,7 @@ export async function initDb() {
     const raw = await fs.readFile(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     state = {
-      version: 2,
+      version: 3,
       users: Array.isArray(parsed.users) ? parsed.users : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       revokedSessionIds: Array.isArray(parsed.revokedSessionIds) ? parsed.revokedSessionIds : [],
@@ -192,6 +199,7 @@ export async function initDb() {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       passwordResets: Array.isArray(parsed.passwordResets) ? parsed.passwordResets : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      osintLogs: Array.isArray(parsed.osintLogs) ? parsed.osintLogs : [],
     };
   } catch (err) {
     if (err && err.code !== 'ENOENT') {
@@ -232,6 +240,12 @@ function pruneExpired() {
   }
   if (s.auditLogs.length > 500) {
     s.auditLogs = s.auditLogs.slice(-500);
+  }
+  if (!Array.isArray(s.osintLogs)) {
+    s.osintLogs = [];
+  }
+  if (s.osintLogs.length > 500) {
+    s.osintLogs = s.osintLogs.slice(-500);
   }
 }
 

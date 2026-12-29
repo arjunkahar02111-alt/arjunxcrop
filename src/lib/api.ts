@@ -31,9 +31,41 @@ export interface ApiVehicleOsintResponse {
   query: string;
   cached: boolean;
   fetchedAt: string;
+  latencyMs?: number | null;
+  note?: string | null;
   data: unknown;
   tokensCharged?: number;
   remainingTokens?: number;
+}
+
+export interface ApiAdminOsintHealth {
+  ok: boolean;
+  status: 'online' | 'degraded' | 'blocked' | 'timeout' | 'offline' | 'unconfigured' | 'invalid_url';
+  host: string | null;
+  httpStatus: number | null;
+  latencyMs: number | null;
+  hasJson: boolean;
+  hasCarInfo?: boolean;
+  checkedAt: string;
+  error: string | null;
+}
+
+export interface ApiAdminOsintLog {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  query: string;
+  vehicleTitle: string | null;
+  ownerName: string | null;
+  status: 'success' | 'not_found' | 'error';
+  httpStatus: number;
+  tokensCharged: number;
+  remainingTokens: number;
+  cached: boolean;
+  latencyMs: number | null;
+  note: string | null;
+  createdAt: string;
 }
 
 export interface ApiDiscordCommunity {
@@ -314,7 +346,16 @@ export const api = {
         orders: ApiAdminOrderRow[];
         licenses: ApiAdminLicenseRow[];
         auditLogs: ApiAuditLog[];
+        osintLogs?: ApiAdminOsintLog[];
       }>('/api/admin/bootstrap'),
+    osintHealth: () => request<ApiAdminOsintHealth>('/api/admin/osint/health'),
+    osintLogs: (params?: { q?: string; status?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set('q', params.q);
+      if (params?.status && params.status !== 'all') qs.set('status', params.status);
+      const q = qs.toString();
+      return request<{ logs: ApiAdminOsintLog[] }>(`/api/admin/osint/logs${q ? `?${q}` : ''}`);
+    },
     overview: () => request<ApiAdminOverview>('/api/admin/overview'),
     users: (params?: { q?: string; role?: string; status?: string }) => {
       const qs = new URLSearchParams();

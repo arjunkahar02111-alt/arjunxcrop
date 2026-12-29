@@ -15,6 +15,7 @@ import {
   Package,
   RefreshCw,
   Search,
+  SearchCheck,
   Shield,
   ShieldAlert,
   TrendingUp,
@@ -27,6 +28,8 @@ import {
   ApiError,
   type ApiAdminLicenseRow,
   type ApiAdminOrderRow,
+  type ApiAdminOsintHealth,
+  type ApiAdminOsintLog,
   type ApiAdminOverview,
   type ApiAdminUserRow,
   type ApiAuditLog,
@@ -37,7 +40,7 @@ import { useToast } from '../context/ToastContext';
 import { SpotlightCard } from '../components/effects/SpotlightCard';
 import { cn } from '../utils/format';
 
-type AdminTab = 'overview' | 'users' | 'orders' | 'licenses' | 'audit';
+type AdminTab = 'overview' | 'users' | 'orders' | 'licenses' | 'osint' | 'audit';
 
 const ORDER_STATUS_STYLES: Record<string, string> = {
   paid: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35',
@@ -63,6 +66,12 @@ export function AdminPage() {
   const [orders, setOrders] = useState<ApiAdminOrderRow[]>([]);
   const [licenses, setLicenses] = useState<ApiAdminLicenseRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<ApiAuditLog[]>([]);
+  const [osintLogs, setOsintLogs] = useState<ApiAdminOsintLog[]>([]);
+  const [osintHealth, setOsintHealth] = useState<ApiAdminOsintHealth | null>(null);
+  const [checkingOsintHealth, setCheckingOsintHealth] = useState(false);
+
+  const [osintQuery, setOsintQuery] = useState('');
+  const [osintStatusFilter, setOsintStatusFilter] = useState('all');
 
   const [userQuery, setUserQuery] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
@@ -104,6 +113,7 @@ export function AdminPage() {
       setOrders(data.orders);
       setLicenses(data.licenses);
       setAuditLogs(data.auditLogs);
+      setOsintLogs(data.osintLogs || []);
       setLastUpdatedAt(new Date());
       setInitialLoaded(true);
     } catch (err) {
@@ -128,11 +138,38 @@ export function AdminPage() {
     }
   }, [user, navigate, showToast]);
 
+  const runOsintHealthCheck = useCallback(async () => {
+    setCheckingOsintHealth(true);
+    try {
+      const res = await api.admin.osintHealth();
+      setOsintHealth(res);
+    } catch (err) {
+      setOsintHealth({
+        ok: false,
+        status: 'offline',
+        host: null,
+        httpStatus: null,
+        latencyMs: null,
+        hasJson: false,
+        checkedAt: new Date().toISOString(),
+        error: err instanceof Error ? err.message : 'Unable to probe OSINT API.',
+      });
+    } finally {
+      setCheckingOsintHealth(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated && user?.role === 'admin') {
       void loadAll();
     }
   }, [isAuthenticated, user, loadAll]);
+
+  useEffect(() => {
+    if (tab === 'osint' && !osintHealth && !checkingOsintHealth && user?.role === 'admin') {
+      void runOsintHealthCheck();
+    }
+  }, [tab, osintHealth, checkingOsintHealth, user, runOsintHealthCheck]);
 
   useEffect(() => {
     if (selectedOrder) setOrderNotesDraft(selectedOrder.notes || '');
@@ -325,11 +362,33 @@ export function AdminPage() {
     { id: 'users', label: 'Users', icon: Users, count: users.length },
     { id: 'orders', label: 'Orders', icon: Package, count: orders.length },
     { id: 'licenses', label: 'Licenses', icon: KeyRound, count: licenses.length },
+    { id: 'osint', label: 'OSINT', icon: SearchCheck, count: osintLogs.length },
     { id: 'audit', label: 'Audit Log', icon: Activity, count: auditLogs.length },
   ];
 
+  const filteredOsintLogs = useMemo(() => {
+    const q = osintQuery.trim().toLowerCase();
+    return osintLogs.filter((l) => {
+      if (osintStatusFilter !== 'all' && l.status !== osintStatusFilter) return false;
+      if (!q) return true;
+      return (
+        l.query.toLowerCase().includes(q) ||
+        l.userName.toLowerCase().includes(q) ||
+        l.userEmail.toLowerCase().includes(q) ||
+        (l.vehicleTitle || '').toLowerCase().includes(q) ||
+        (l.ownerName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [osintLogs, osintQuery, osintStatusFilter]);
+
+  const osintSuccessCount = osintLogs.filter((l) => l.status === 'success').length;
+  const osintTokensSpent = osintLogs.reduce((sum, l) => sum + (l.tokensCharged || 0), 0);
+
   const selectedUserOrders = selectedUser
     ? orders.filter((o) => o.userId === selectedUser.id)
+    : [];
+  const selectedUserOsintLogs = selectedUser
+    ? osintLogs.filter((l) => l.userId === selectedUser.id)
     : [];
 
   return (
@@ -937,7 +996,209 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* 5. AUDIT LOG */}
+        {/* 5. OSINT HEALTH & SEARCH LOGS */}
+        {tab === 'osint' && (
+          <div className="space-y-6">
+            {/* Live API Health Card */}
+            <div className="blaze-glass flex flex-col justify-between gap-4 rounded-3xl p-5 sm:flex-row sm:items-center sm:p-6">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span
+                    className={cn(
+                      'inline-flex h-2.5 w-2.5 rounded-full',
+                      osintHealth?.ok
+                        ? 'bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)]'
+                        : osintHealth
+                          ? 'bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.9)]'
+                          : 'bg-zinc-500'
+                    )}
+                  />
+                  <h2 className="font-display text-base font-bold text-white">
+                    Vehicle OSINT API Status
+                  </h2>
+                  <span
+                    className={cn(
+                      'rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase',
+                      osintHealth?.ok
+                        ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                        : osintHealth
+                          ? 'bg-red-500/15 text-red-300 ring-1 ring-red-500/35'
+                          : 'bg-white/[0.06] text-zinc-400'
+                    )}
+                  >
+                    {checkingOsintHealth
+                      ? 'Checking…'
+                      : osintHealth
+                        ? osintHealth.ok
+                          ? 'Online'
+                          : osintHealth.status
+                        : 'Pending'}
+                  </span>
+                </div>
+
+                <p className="font-mono text-[11px] text-zinc-400">
+                  {osintHealth ? (
+                    <>
+                      {osintHealth.host || 'Unconfigured'}
+                      {osintHealth.httpStatus != null && ` · HTTP ${osintHealth.httpStatus}`}
+                      {osintHealth.latencyMs != null && ` · ${osintHealth.latencyMs}ms`}
+                      {osintHealth.hasJson ? ' · JSON OK' : ''}
+                      {osintHealth.hasCarInfo ? ' · car_info OK' : ''}
+                      {` · Checked ${new Date(osintHealth.checkedAt).toLocaleTimeString()}`}
+                    </>
+                  ) : (
+                    'Run a live probe to verify upstream reachability, latency, and JSON schema.'
+                  )}
+                </p>
+
+                {osintHealth?.error && (
+                  <p className="text-xs text-red-300">{osintHealth.error}</p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={checkingOsintHealth}
+                onClick={() => void runOsintHealthCheck()}
+                className="btn-crimson inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-white disabled:opacity-60"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', checkingOsintHealth && 'animate-spin')} />
+                {checkingOsintHealth ? 'Testing…' : 'Test API Now'}
+              </button>
+            </div>
+
+            {/* KPIs */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <SpotlightCard className="p-5">
+                <p className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  Total Searches
+                </p>
+                <p className="mt-2 font-display text-3xl font-extrabold text-white tabular-nums">
+                  {osintLogs.length}
+                </p>
+              </SpotlightCard>
+              <SpotlightCard className="p-5">
+                <p className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  Successful Records
+                </p>
+                <p className="mt-2 font-display text-3xl font-extrabold text-emerald-400 tabular-nums">
+                  {osintSuccessCount}
+                </p>
+              </SpotlightCard>
+              <SpotlightCard className="p-5">
+                <p className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  Tokens Consumed
+                </p>
+                <p className="mt-2 font-display text-3xl font-extrabold text-white tabular-nums">
+                  {osintTokensSpent}
+                </p>
+              </SpotlightCard>
+            </div>
+
+            {/* Search & Filter History Table */}
+            <div className="blaze-glass overflow-hidden rounded-3xl">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] p-4 sm:p-5">
+                <div className="flex flex-1 flex-wrap items-center gap-2.5">
+                  <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type="text"
+                      value={osintQuery}
+                      onChange={(e) => setOsintQuery(e.target.value)}
+                      placeholder="Search user, email, plate, vehicle, owner…"
+                      className="w-full rounded-full border border-white/10 bg-black/45 py-2 pr-3 pl-9 text-xs text-white placeholder-zinc-500 focus:border-red-500/50 focus:outline-none"
+                    />
+                  </div>
+                  <select
+                    value={osintStatusFilter}
+                    onChange={(e) => setOsintStatusFilter(e.target.value)}
+                    className="rounded-full border border-white/10 bg-black/55 px-3 py-2 text-xs text-zinc-200 focus:border-red-500/50 focus:outline-none"
+                  >
+                    <option value="all">All Status</option>
+                    <option value="success">Success</option>
+                    <option value="not_found">Not Found</option>
+                    <option value="error">Error</option>
+                  </select>
+                </div>
+                <span className="font-mono text-[11px] text-zinc-400">
+                  {filteredOsintLogs.length} entries
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-left text-xs">
+                  <thead className="border-b border-white/[0.06] bg-white/[0.02] text-[10.5px] tracking-wider text-zinc-400 uppercase">
+                    <tr>
+                      <th className="px-5 py-3">User</th>
+                      <th className="px-4 py-3">Vehicle Plate</th>
+                      <th className="px-4 py-3">Vehicle / Owner</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Tokens</th>
+                      <th className="px-4 py-3">Latency</th>
+                      <th className="px-5 py-3 text-right">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05]">
+                    {filteredOsintLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-5 py-10 text-center text-xs text-zinc-500">
+                          No OSINT searches match this filter yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredOsintLogs.map((l) => (
+                        <tr key={l.id} className="transition hover:bg-white/[0.025]">
+                          <td className="px-5 py-3.5">
+                            <p className="font-bold text-white">{l.userName}</p>
+                            <p className="text-[11px] text-zinc-400">{l.userEmail}</p>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono font-bold tracking-wider text-white">
+                            {l.query}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="capitalize text-zinc-200">{l.vehicleTitle || '—'}</p>
+                            <p className="text-[11px] text-zinc-500">
+                              {l.ownerName || l.note || '—'}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={cn(
+                                'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                                l.status === 'success'
+                                  ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                                  : l.status === 'not_found'
+                                    ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                                    : 'bg-red-500/15 text-red-300 ring-1 ring-red-500/35'
+                              )}
+                            >
+                              {l.status === 'not_found' ? 'Not Found' : l.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-zinc-200 tabular-nums">
+                            {l.tokensCharged > 0 ? `-${l.tokensCharged}` : '0'}{' '}
+                            <span className="text-[10px] text-zinc-500">
+                              (bal {l.remainingTokens})
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-zinc-400 tabular-nums">
+                            {l.latencyMs != null ? `${l.latencyMs}ms` : '—'}
+                            {l.cached ? ' · KV' : ''}
+                          </td>
+                          <td className="px-5 py-3.5 text-right font-mono text-[10.5px] text-zinc-500">
+                            {new Date(l.createdAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 6. AUDIT LOG */}
         {tab === 'audit' && (
           <div className="blaze-glass rounded-3xl p-5 sm:p-6">
             <h2 className="text-sm font-bold text-white">Security &amp; Management Audit Log</h2>
@@ -1131,6 +1392,43 @@ export function AdminPage() {
                       <div className="text-right">
                         <p className="font-bold text-white">{format(o.totalInr)}</p>
                         <p className="text-[10px] uppercase text-zinc-400">{o.status}</p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <h4 className="mt-6 text-xs font-bold tracking-wider text-zinc-400 uppercase">
+                OSINT Search History ({selectedUserOsintLogs.length})
+              </h4>
+              <div className="mt-2.5 space-y-2">
+                {selectedUserOsintLogs.length === 0 ? (
+                  <p className="text-xs text-zinc-500">No vehicle searches yet.</p>
+                ) : (
+                  selectedUserOsintLogs.slice(0, 20).map((l) => (
+                    <div
+                      key={l.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold tracking-wider text-white">{l.query}</p>
+                        <p className="truncate text-[11px] text-zinc-400">
+                          {l.vehicleTitle || l.note || l.status}
+                          {l.ownerName ? ` · ${l.ownerName}` : ''}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p
+                          className={cn(
+                            'text-[10px] font-bold uppercase',
+                            l.status === 'success' ? 'text-emerald-300' : 'text-red-300'
+                          )}
+                        >
+                          {l.status === 'success' ? `-${l.tokensCharged} tok` : l.status}
+                        </p>
+                        <p className="font-mono text-[10px] text-zinc-500">
+                          {new Date(l.createdAt).toLocaleDateString()}
+                        </p>
                       </div>
                     </div>
                   ))

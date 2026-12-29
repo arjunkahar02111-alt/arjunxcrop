@@ -219,12 +219,69 @@ function parseWorkersCarInfo(data: Record<string, unknown>): {
     );
   }
 
+  // Sweep ANY additional non-empty unmapped fields across the entire payload
+  // so 100% of upstream data renders in styled cards — zero silent field loss.
+  const mappedVd = new Set([
+    'registrationNo', 'make', 'model', 'variant', 'rtoCode', 'rtoName',
+    'dateOfRegistration', 'manufacturingYear', 'makeYear', 'registrationYear',
+    'fuelType', 'cubicCapacity', 'vehicleCubicCapacity', 'seatingCapacity',
+    'financierName', 'chassisNo', 'engineNo',
+  ]);
+  const mappedCd = new Set([
+    'fullName', 'title', 'gender', 'ownerCount', 'pincode',
+    'address1', 'address2', 'occupation', 'emailId', 'dobOrDoi',
+  ]);
+  const mappedPd = new Set([
+    'insurerCode', 'policyNumber', 'previousPlanType',
+    'odExpiryDate', 'tpExpiryDate', 'hasFiledClaim',
+  ]);
+  const mappedNd = new Set([
+    'nomineeName', 'nomineeDOB', 'relationshipWithNominee', 'nomineeGender',
+  ]);
+  const mappedCarTop = new Set([
+    'regNo', 'vehicleDetails', 'customerDetails', 'previousPolicyDetails', 'nomineeDetails',
+  ]);
+  const mappedInnerTop = new Set([
+    'success', 'message', 'data', 'lead_id', 'lead_status', 'car_info',
+  ]);
+  const mappedRoot = new Set(['status', 'source', 'vehicle', 'cached_at', 'data']);
+
+  const extraFields: ParsedField[] = [];
+  const sweepExtras = (obj: Record<string, unknown>, ignore: Set<string>, prefix = '', depth = 0) => {
+    if (depth > 3) return;
+    for (const [k, v] of Object.entries(obj)) {
+      if (ignore.has(k) || SKIP_KEYS.has(k.toLowerCase()) || v === null || v === undefined) continue;
+      const label = prefix ? `${prefix} · ${humanizeKey(k)}` : humanizeKey(k);
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        const str = cleanStr(v);
+        if (str) extraFields.push({ key: `extra-${prefix}-${k}`, label, value: str });
+      } else if (Array.isArray(v)) {
+        const joined = v
+          .map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item)))
+          .filter(Boolean)
+          .join(', ');
+        if (joined) extraFields.push({ key: `extra-${prefix}-${k}`, label, value: joined });
+      } else if (typeof v === 'object') {
+        sweepExtras(v as Record<string, unknown>, new Set(), label, depth + 1);
+      }
+    }
+  };
+
+  sweepExtras(vd, mappedVd, 'Vehicle');
+  sweepExtras(cd, mappedCd, 'Owner');
+  sweepExtras(pd, mappedPd, 'Policy');
+  sweepExtras(nd, mappedNd, 'Nominee');
+  sweepExtras(carInfo, mappedCarTop, 'Car Info');
+  if (inner) sweepExtras(inner, mappedInnerTop, 'Record');
+  sweepExtras(data, mappedRoot, 'Meta');
+
   const sections: DossierSection[] = [
     { id: 'vehicle-details', title: 'Vehicle Details', fields: vehicleFields },
     { id: 'owner-details', title: 'Owner Details', fields: ownerFields },
     { id: 'previous-policy', title: 'Previous Policy', fields: policyFields },
     { id: 'nominee-details', title: 'Nominee Details', fields: nomineeFields },
     { id: 'lead-status', title: 'Lead & Status', fields: statusFields },
+    { id: 'additional-details', title: 'Additional Details', fields: extraFields },
   ].filter((s) => s.fields.length > 0);
 
   return {
@@ -769,7 +826,9 @@ export function VehicleOsintConsole() {
 
                   <div className="flex flex-col items-start gap-3 lg:items-end">
                     <div className="font-mono text-[10px] tracking-[0.12em] text-zinc-400 uppercase tabular-nums">
-                      {result.cached ? 'Cached' : 'Live'} ·{' '}
+                      {result.cached ? 'Cached' : 'Live'}
+                      {typeof result.latencyMs === 'number' && ` · ${result.latencyMs}ms`}
+                      {' · '}
                       {new Date(result.fetchedAt).toLocaleTimeString()}
                       {typeof result.tokensCharged === 'number' &&
                         ` · -${result.tokensCharged} tokens`}
@@ -794,20 +853,6 @@ export function VehicleOsintConsole() {
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          copyText(JSON.stringify(result.data, null, 2), 'all-json', 'JSON record')
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white"
-                      >
-                        {copiedKey === 'all-json' ? (
-                          <Check className="h-3.5 w-3.5 text-red-400" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        JSON
-                      </button>
-                      <button
-                        type="button"
                         onClick={handleReset}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-transparent px-3 py-1.5 text-[11px] font-semibold text-zinc-400 transition hover:border-white/25 hover:text-white"
                       >
@@ -817,6 +862,13 @@ export function VehicleOsintConsole() {
                     </div>
                   </div>
                 </div>
+
+                {result.note && (
+                  <div className="relative z-10 mt-5 flex items-center gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-4 py-2.5 text-xs text-amber-200">
+                    <Info className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span>{result.note}</span>
+                  </div>
+                )}
               </div>
 
               {/* Section filter tabs */}

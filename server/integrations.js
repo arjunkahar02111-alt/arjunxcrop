@@ -236,6 +236,7 @@ export async function lookupVehicleOsint(rawNumber) {
     targetUrl.searchParams.set('vnum', normalized);
   }
 
+  const startedAt = Date.now();
   try {
     const res = await fetch(targetUrl.toString(), {
       method: 'GET',
@@ -245,6 +246,7 @@ export async function lookupVehicleOsint(rawNumber) {
         'User-Agent': 'ArjunXCorporation-OSINT-Proxy/1.0',
       },
     });
+    const latencyMs = Date.now() - startedAt;
 
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     const rawText = await res.text().catch(() => '');
@@ -303,18 +305,31 @@ export async function lookupVehicleOsint(rawNumber) {
       };
     }
 
-    // Handle structured Workers API error / not-found payloads without charging user tokens
+    // CRITICAL: Keep the full record whenever `car_info` exists — e.g. two-wheelers return
+    // `data.success: false` with "Insurance purchase only allowed for private cars." alongside
+    // the complete valid vehicle, owner, and policy dossier.
+    const hasCarInfo = Boolean(
+      parsed &&
+        typeof parsed === 'object' &&
+        parsed.data &&
+        typeof parsed.data === 'object' &&
+        parsed.data.car_info &&
+        typeof parsed.data.car_info === 'object'
+    );
+
     if (
+      !hasCarInfo &&
       parsed &&
       typeof parsed === 'object' &&
       (parsed.status === 'error' ||
-        parsed.data?.success === false ||
-        ('data' in parsed && parsed.data === null))
+        parsed.data === null ||
+        parsed.data?.success === false)
     ) {
       return {
         ok: false,
         status: 404,
         code: 'OSINT_NO_RECORD',
+        latencyMs,
         error:
           typeof parsed.data?.message === 'string'
             ? parsed.data.message
@@ -324,7 +339,7 @@ export async function lookupVehicleOsint(rawNumber) {
       };
     }
 
-    // Sanitize internal upstream metadata before sending to clients
+    // Sanitize only internal upstream secrets/identifiers; keep every real vehicle field intact.
     let sanitizedData = parsed;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const clone = { ...parsed };
@@ -361,6 +376,7 @@ export async function lookupVehicleOsint(rawNumber) {
       query: normalized,
       cached: Boolean(parsed.source === 'kv_cache'),
       fetchedAt,
+      latencyMs,
       data: sanitizedData,
     };
   } catch (err) {
@@ -369,9 +385,121 @@ export async function lookupVehicleOsint(rawNumber) {
       ok: false,
       status: timedOut ? 504 : 502,
       code: timedOut ? 'OSINT_TIMEOUT' : 'OSINT_UPSTREAM_ERROR',
+      latencyMs: Date.now() - startedAt,
       error: timedOut
         ? 'Upstream lookup timed out. Please retry in a moment.'
         : 'Unable to reach the vehicle lookup provider right now.',
+    };
+  }
+}
+
+/**
+ * Lightweight admin-only health probe for the configured Vehicle OSINT API.
+ * Never exposes query credentials or full secret URLs.
+ */
+export async function checkVehicleOsintHealth() {
+  const checkedAt = new Date().toISOString();
+  if (!hasVehicleOsint()) {
+    return {
+      ok: false,
+      status: 'unconfigured',
+      host: null,
+      httpStatus: null,
+      latencyMs: null,
+      hasJson: false,
+      checkedAt,
+      error: 'Vehicle OSINT endpoint URL is not configured.',
+    };
+  }
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(CONFIG.osint.vehicleApiUrl);
+  } catch {
+    return {
+      ok: false,
+      status: 'invalid_url',
+      host: null,
+      httpStatus: null,
+      latencyMs: null,
+      hasJson: false,
+      checkedAt,
+      error: 'Configured endpoint URL is invalid.',
+    };
+  }
+
+  const probeUrl = new URL(parsedUrl.toString());
+  const useKeyedMode = Boolean(CONFIG.osint.vehicleApiKey && CONFIG.osint.vehicleApiToken);
+  if (useKeyedMode) {
+    probeUrl.searchParams.set('api_key', CONFIG.osint.vehicleApiKey);
+    probeUrl.searchParams.set('token', CONFIG.osint.vehicleApiToken);
+    probeUrl.searchParams.set('number', 'UP26R3009');
+  } else {
+    probeUrl.searchParams.set('vnum', 'UP26R3009');
+  }
+
+  const startedAt = Date.now();
+  try {
+    const res = await fetch(probeUrl.toString(), {
+      method: 'GET',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ArjunXCorporation-HealthCheck/1.0',
+      },
+    });
+    const latencyMs = Date.now() - startedAt;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const text = await res.text().catch(() => '');
+    const isHtml = contentType.includes('text/html') || /^<!doctype\s+html/i.test(text.trim());
+    let hasJson = false;
+    let hasCarInfo = false;
+    if (!isHtml && text.trim()) {
+      try {
+        const json = JSON.parse(text);
+        hasJson = Boolean(json && typeof json === 'object');
+        hasCarInfo = Boolean(json?.data?.car_info);
+      } catch {
+        hasJson = false;
+      }
+    }
+
+    if (isHtml) {
+      return {
+        ok: false,
+        status: 'blocked',
+        host: parsedUrl.host,
+        httpStatus: res.status,
+        latencyMs,
+        hasJson: false,
+        hasCarInfo: false,
+        checkedAt,
+        error: 'Upstream returned an HTML/browser-check page instead of JSON.',
+      };
+    }
+
+    return {
+      ok: res.ok && hasJson,
+      status: res.ok && hasJson ? 'online' : 'degraded',
+      host: parsedUrl.host,
+      httpStatus: res.status,
+      latencyMs,
+      hasJson,
+      hasCarInfo,
+      checkedAt,
+      error: res.ok && hasJson ? null : `HTTP ${res.status} received from upstream.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: err?.name === 'TimeoutError' ? 'timeout' : 'offline',
+      host: parsedUrl.host,
+      httpStatus: null,
+      latencyMs: Date.now() - startedAt,
+      hasJson: false,
+      hasCarInfo: false,
+      checkedAt,
+      error: err?.name === 'TimeoutError' ? 'Upstream probe timed out (8s).' : 'Upstream host unreachable.',
     };
   }
 }
