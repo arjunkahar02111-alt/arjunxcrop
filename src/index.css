@@ -829,7 +829,51 @@ body.lightbox-open .mobile-dock-root {
   transform: scaleX(1);
 }
 
-/* Expanding crimson top hairline for static capability bar cells */
+/* Static 6-column capability bar laser rails, cell spotlight & wave shimmer */
+.ax-rail-top::after,
+.ax-rail-bottom::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 28%;
+  background: linear-gradient(90deg, transparent, #ef4444, #fecaca, transparent);
+}
+
+.ax-rail-top::after {
+  animation: laser-glide 4.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.ax-rail-bottom::after {
+  animation: ax-rail-reverse 5.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ax-rail-reverse {
+  0% {
+    transform: translateX(380%);
+  }
+  100% {
+    transform: translateX(-110%);
+  }
+}
+
+.ax-cap-cell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    180px circle at var(--cx, 50%) var(--cy, 50%),
+    rgba(239, 68, 68, 0.18),
+    transparent 68%
+  );
+  transition: opacity 240ms ease;
+}
+
+.ax-cap-cell:hover::before {
+  opacity: 1;
+}
+
 .ax-cap-rule {
   transform: scaleX(0);
   transform-origin: center;
@@ -841,7 +885,51 @@ body.lightbox-open .mobile-dock-root {
 }
 
 .ax-cap-cell:hover {
-  background: rgba(239, 68, 68, 0.045);
+  background: rgba(239, 68, 68, 0.055);
+}
+
+@keyframes ax-cap-wave {
+  0%, 72%, 100% {
+    color: rgb(161 161 170);
+    text-shadow: none;
+  }
+  84% {
+    color: #ffffff;
+    text-shadow: 0 0 18px rgba(239, 68, 68, 0.55);
+  }
+}
+
+.ax-cap-label {
+  animation: ax-cap-wave 5.4s ease-in-out infinite;
+}
+
+.ax-cap-cell:hover .ax-cap-label {
+  animation: none;
+  color: #ffffff;
+  text-shadow: 0 0 16px rgba(239, 68, 68, 0.6);
+}
+
+/* Flanking animated laser ticks around section eyebrows */
+.ax-eyebrow-line,
+.ax-eyebrow-line-rev {
+  position: relative;
+}
+
+.ax-eyebrow-line::after,
+.ax-eyebrow-line-rev::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(90deg, transparent, #ef4444, #fecaca, transparent);
+}
+
+.ax-eyebrow-line::after {
+  animation: laser-glide 3.2s ease-in-out infinite;
+}
+
+.ax-eyebrow-line-rev::after {
+  animation: ax-rail-reverse 3.2s ease-in-out infinite;
 }
 
 /* Pointer-following crimson glow wash behind capability bar */

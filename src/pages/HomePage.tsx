@@ -266,19 +266,25 @@ export function HomePage() {
 
       {/* 2. CUSTOMER REVIEWS MARQUEE */}
       <section id="reviews" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">
+        {/* Soft breathing crimson aura behind reviews stage */}
+        <div
+          className="ax-orb-breathe pointer-events-none absolute top-28 left-1/2 h-64 w-[70%] -translate-x-1/2 rounded-full bg-red-600/12 blur-[110px]"
+          aria-hidden="true"
+        />
+
         <motion.div
           initial={{ opacity: 0.92, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
           transition={{ duration: 0.45 }}
-          className="text-center"
+          className="relative z-10 text-center"
         >
-          <div className="inline-flex items-center gap-3">
-            <span className="h-px w-8 bg-gradient-to-r from-transparent to-red-500/80" aria-hidden="true" />
-            <span className="font-mono text-[11px] font-semibold tracking-[0.28em] text-zinc-400 uppercase">
+          <div className="inline-flex items-center gap-3.5">
+            <span className="ax-eyebrow-line h-px w-12 overflow-hidden bg-red-500/25" aria-hidden="true" />
+            <span className="shiny-text font-mono text-[11px] font-semibold tracking-[0.3em] uppercase">
               {t.reviewsBadge}
             </span>
-            <span className="h-px w-8 bg-gradient-to-l from-transparent to-red-500/80" aria-hidden="true" />
+            <span className="ax-eyebrow-line-rev h-px w-12 overflow-hidden bg-red-500/25" aria-hidden="true" />
           </div>
           <h2 className="font-display mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
             Trusted by <span className="blaze-text-gradient">builders</span> worldwide
