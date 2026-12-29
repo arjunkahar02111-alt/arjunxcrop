@@ -20,6 +20,7 @@ import {
   checkVehicleOsintHealth,
   fetchDiscordCommunity,
   fetchLiveFxRates,
+  fetchVehicleModelImage,
   lookupVehicleOsint,
   notifyDiscordOrder,
   notifyDiscordSignup,
@@ -92,7 +93,8 @@ app.use('/api', async (req, res, next) => {
     req.path === '/config' ||
     req.path === '/catalog' ||
     req.path === '/rates' ||
-    req.path === '/community/discord'
+    req.path === '/community/discord' ||
+    req.path === '/osint/vehicle-image'
   ) {
     return next();
   }
@@ -485,6 +487,20 @@ function maskPlate(plate) {
   if (s.length <= 4) return '****';
   return `${s.slice(0, 4)}${'*'.repeat(Math.max(2, s.length - 6))}${s.slice(-2)}`;
 }
+
+// Public cached reference photo lookup via Wikipedia/Wikimedia Commons (free, keyless)
+app.get('/api/osint/vehicle-image', osintLimiter, async (req, res) => {
+  const make = String(req.query.make || '').trim().slice(0, 40);
+  const model = String(req.query.model || '').trim().slice(0, 50);
+  if (!make && !model) {
+    return res.status(400).json({ ok: false, imageUrl: null });
+  }
+  const data = await fetchVehicleModelImage(make, model);
+  if (data.ok) {
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+  }
+  return res.json(data);
+});
 
 app.post('/api/osint/vehicle', osintLimiter, requireAuth, async (req, res) => {
   const parsed = osintVehicleSchema.safeParse(req.body);

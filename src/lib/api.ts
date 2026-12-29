@@ -38,6 +38,14 @@ export interface ApiVehicleOsintResponse {
   remainingTokens?: number;
 }
 
+export interface ApiVehicleImageResponse {
+  ok: boolean;
+  imageUrl: string | null;
+  title: string | null;
+  pageUrl: string | null;
+  source: string | null;
+}
+
 export interface ApiAdminOsintHealth {
   ok: boolean;
   status: 'online' | 'degraded' | 'blocked' | 'timeout' | 'offline' | 'unconfigured' | 'invalid_url';
@@ -259,6 +267,12 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    vehicleImage: (make: string, model: string) => {
+      const qs = new URLSearchParams();
+      if (make) qs.set('make', make);
+      if (model) qs.set('model', model);
+      return request<ApiVehicleImageResponse>(`/api/osint/vehicle-image?${qs.toString()}`);
+    },
   },
 
   auth: {

@@ -5,10 +5,13 @@ const DISCORD_TTL_MS = 5 * 60 * 1000;
 const FX_TTL_MS = 6 * 60 * 60 * 1000;
 const VEHICLE_CACHE_TTL_MS = 2 * 60 * 1000;
 const VEHICLE_CACHE_MAX = 100;
+const VEHICLE_IMG_TTL_MS = 24 * 60 * 60 * 1000;
+const VEHICLE_IMG_CACHE_MAX = 250;
 
 let discordCache = { data: null, expiresAt: 0 };
 let fxCache = { data: null, expiresAt: 0 };
 const vehicleCache = new Map();
+const vehicleImageCache = new Map();
 
 function buildFallbackRates() {
   const rates = {};
@@ -501,5 +504,90 @@ export async function checkVehicleOsintHealth() {
       checkedAt,
       error: err?.name === 'TimeoutError' ? 'Upstream probe timed out (8s).' : 'Upstream host unreachable.',
     };
+  }
+}
+
+/**
+ * Fetches a high-resolution (up to 960px) public reference photo for a vehicle make/model
+ * using Wikipedia's free keyless MediaWiki API. Cached for 24 hours.
+ */
+export async function fetchVehicleModelImage(rawMake, rawModel) {
+  const make = String(rawMake || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  const model = String(rawModel || '').trim().replace(/\s+/g, ' ').slice(0, 50);
+  const query = [make, model].filter(Boolean).join(' ').trim();
+
+  if (!query || query.length < 2) {
+    return { ok: false, imageUrl: null, title: null, pageUrl: null, source: null };
+  }
+
+  const cacheKey = query.toLowerCase();
+  const now = Date.now();
+  const cached = vehicleImageCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  const fallback = { ok: false, imageUrl: null, title: null, pageUrl: null, source: null };
+  const makeToken = make.toLowerCase().split(/\s+/)[0] || '';
+  const modelToken = model.toLowerCase().split(/\s+/)[0] || '';
+
+  try {
+    const apiUrl = new URL('https://en.wikipedia.org/w/api.php');
+    apiUrl.searchParams.set('action', 'query');
+    apiUrl.searchParams.set('generator', 'search');
+    apiUrl.searchParams.set('gsrsearch', query);
+    apiUrl.searchParams.set('gsrlimit', '5');
+    apiUrl.searchParams.set('prop', 'pageimages|info');
+    apiUrl.searchParams.set('piprop', 'thumbnail');
+    apiUrl.searchParams.set('pithumbsize', '960');
+    apiUrl.searchParams.set('inprop', 'url');
+    apiUrl.searchParams.set('format', 'json');
+
+    const res = await fetch(apiUrl.toString(), {
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ArjunXCorporation/1.0 (https://arjunxcrop-lake.vercel.app; kahararjun537@gmail.com)',
+      },
+    });
+    if (!res.ok) return fallback;
+
+    const json = await res.json().catch(() => null);
+    const pages = Object.values(json?.query?.pages || {}).sort(
+      (a, b) => (a?.index ?? 99) - (b?.index ?? 99)
+    );
+
+    const candidate = pages.find((p) => {
+      const thumb = p?.thumbnail?.source;
+      const w = Number(p?.thumbnail?.width || 0);
+      if (!thumb || typeof thumb !== 'string' || !/^https:\/\//.test(thumb)) return false;
+      if (w > 0 && w < 240) return false;
+      const t = String(p?.title || '').toLowerCase();
+      // Ensure matched article actually corresponds to the vehicle make or model
+      if (makeToken && modelToken) return t.includes(modelToken) || t.includes(makeToken);
+      return true;
+    });
+
+    const payload = candidate
+      ? {
+          ok: true,
+          imageUrl: candidate.thumbnail.source,
+          title: typeof candidate.title === 'string' ? candidate.title : query,
+          pageUrl:
+            typeof candidate.fullurl === 'string' && /^https:\/\//.test(candidate.fullurl)
+              ? candidate.fullurl
+              : null,
+          source: 'wikimedia',
+        }
+      : fallback;
+
+    if (vehicleImageCache.size >= VEHICLE_IMG_CACHE_MAX) {
+      const oldestKey = vehicleImageCache.keys().next().value;
+      if (oldestKey) vehicleImageCache.delete(oldestKey);
+    }
+    vehicleImageCache.set(cacheKey, { data: payload, expiresAt: now + VEHICLE_IMG_TTL_MS });
+    return payload;
+  } catch {
+    return fallback;
   }
 }

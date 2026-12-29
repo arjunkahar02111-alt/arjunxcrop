@@ -8,19 +8,28 @@ import {
   Check,
   Coins,
   Copy,
+  Expand,
   FileText,
+  Gauge,
   Info,
   Loader2,
   Lock,
+  Printer,
   RotateCcw,
   Search,
   ShieldCheck,
   User,
   X,
 } from 'lucide-react';
-import { api, ApiError, type ApiVehicleOsintResponse } from '../../lib/api';
+import {
+  api,
+  ApiError,
+  type ApiVehicleImageResponse,
+  type ApiVehicleOsintResponse,
+} from '../../lib/api';
 import { SITE_CONFIG } from '../../data/siteConfig';
 import { useAuth } from '../../context/AuthContext';
+import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { cn } from '../../utils/format';
 
@@ -40,10 +49,20 @@ interface DossierSection {
 
 interface HeroMeta {
   title: string;
+  make: string;
+  model: string;
   variant: string | null;
   owner: string | null;
   status: string | null;
   chips: string[];
+  stats: Array<{ label: string; value: string }>;
+  policyExpiry: {
+    label: string;
+    dateStr: string;
+    daysDelta: number;
+    expired: boolean;
+    progressPct: number;
+  } | null;
 }
 
 const SKIP_KEYS = new Set([
@@ -65,7 +84,7 @@ const SKIP_KEYS = new Set([
 const SCAN_STAGES = [
   'Connecting to registry proxy',
   'Resolving registration record',
-  'Structuring dossier fields',
+  'Structuring dossier & model media',
 ];
 
 function stripLeadingDecor(input: string): string {
@@ -111,7 +130,24 @@ function formatPlateDisplay(raw: string): string {
   return s;
 }
 
-/** Dedicated parser for the structured `data.car_info` JSON schema. */
+/** Parses DD/MM/YYYY into a real UTC date timestamp and computes days remaining. */
+function computePolicyExpiry(odDate: string | null, tpDate: string | null): HeroMeta['policyExpiry'] {
+  const pick = odDate || tpDate;
+  const label = odDate ? 'OD Policy Expiry' : 'TP Policy Expiry';
+  if (!pick) return null;
+  const match = pick.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$/);
+  if (!match) return null;
+  const [, d, m, y] = match;
+  const expiryMs = Date.UTC(Number(y), Number(m) - 1, Number(d));
+  if (!Number.isFinite(expiryMs)) return null;
+  const daysDelta = Math.ceil((expiryMs - Date.now()) / (24 * 60 * 60 * 1000));
+  const expired = daysDelta < 0;
+  // Scale progress over a standard 365-day policy cycle
+  const progressPct = expired ? 100 : Math.min(100, Math.max(6, Math.round((daysDelta / 365) * 100)));
+  return { label, dateStr: pick, daysDelta, expired, progressPct };
+}
+
+/** Dedicated parser for the structured `data.car_info` JSON schema with full extra-field sweep. */
 function parseWorkersCarInfo(data: Record<string, unknown>): {
   sections: DossierSection[];
   hero: HeroMeta;
@@ -140,8 +176,12 @@ function parseWorkersCarInfo(data: Record<string, unknown>): {
   const fuel = cleanStr(vd.fuelType)?.toUpperCase() ?? null;
   const year = cleanStr(vd.manufacturingYear) || cleanStr(vd.makeYear) || cleanStr(vd.registrationYear);
   const seats = cleanStr(vd.seatingCapacity);
-  const cc = cleanStr(vd.cubicCapacity) || cleanStr(vd.vehicleCubicCapacity);
+  const ccRaw = cleanStr(vd.cubicCapacity) || cleanStr(vd.vehicleCubicCapacity);
+  const ccFormatted = ccRaw && /^\d+$/.test(ccRaw) ? Number(ccRaw).toLocaleString('en-IN') : ccRaw;
+  const ownerCount = cleanStr(cd.ownerCount);
   const financier = cleanStr(vd.financierName);
+  const odExpiry = cleanStr(pd.odExpiryDate);
+  const tpExpiry = cleanStr(pd.tpExpiryDate);
 
   const pushIf = (
     list: ParsedField[],
@@ -163,7 +203,7 @@ function parseWorkersCarInfo(data: Record<string, unknown>): {
   pushIf(vehicleFields, 'regDate', 'Date of Registration', cleanStr(vd.dateOfRegistration), { mono: true });
   pushIf(vehicleFields, 'mfgYear', 'Manufacturing Year', year, { mono: true });
   pushIf(vehicleFields, 'fuel', 'Fuel Type', fuel);
-  pushIf(vehicleFields, 'cc', 'Cubic Capacity', cc ? `${cc} CC` : null, { mono: true });
+  pushIf(vehicleFields, 'cc', 'Cubic Capacity', ccFormatted ? `${ccFormatted} CC` : null, { mono: true });
   pushIf(vehicleFields, 'seats', 'Seating Capacity', seats ? `${seats} Seats` : null);
   pushIf(vehicleFields, 'financier', 'Financier', financier);
   pushIf(vehicleFields, 'chassis', 'Chassis No', cleanStr(vd.chassisNo), { mono: true });
@@ -173,7 +213,7 @@ function parseWorkersCarInfo(data: Record<string, unknown>): {
   pushIf(ownerFields, 'fullName', 'Full Name', cleanStr(cd.fullName));
   pushIf(ownerFields, 'title', 'Title', cleanStr(cd.title));
   pushIf(ownerFields, 'gender', 'Gender', cleanStr(cd.gender) === 'M' ? 'Male' : cleanStr(cd.gender) === 'F' ? 'Female' : cleanStr(cd.gender));
-  pushIf(ownerFields, 'ownerCount', 'Owner Count', cleanStr(cd.ownerCount), { mono: true });
+  pushIf(ownerFields, 'ownerCount', 'Owner Count', ownerCount, { mono: true });
   pushIf(ownerFields, 'pincode', 'Pincode', cleanStr(cd.pincode), { mono: true });
   pushIf(ownerFields, 'address1', 'Address 1', cleanStr(cd.address1));
   pushIf(ownerFields, 'address2', 'Address 2', cleanStr(cd.address2));
@@ -185,8 +225,8 @@ function parseWorkersCarInfo(data: Record<string, unknown>): {
   pushIf(policyFields, 'insurer', 'Insurer Code', cleanStr(pd.insurerCode), { mono: true });
   pushIf(policyFields, 'policyNo', 'Policy Number', cleanStr(pd.policyNumber), { mono: true });
   pushIf(policyFields, 'planType', 'Plan Type', cleanStr(pd.previousPlanType), { mono: true });
-  pushIf(policyFields, 'odExpiry', 'OD Expiry Date', cleanStr(pd.odExpiryDate), { mono: true });
-  pushIf(policyFields, 'tpExpiry', 'TP Expiry Date', cleanStr(pd.tpExpiryDate), { mono: true });
+  pushIf(policyFields, 'odExpiry', 'OD Expiry Date', odExpiry, { mono: true });
+  pushIf(policyFields, 'tpExpiry', 'TP Expiry Date', tpExpiry, { mono: true });
   if (typeof pd.hasFiledClaim === 'boolean') {
     policyFields.push({
       key: 'claimFiled',
@@ -219,8 +259,7 @@ function parseWorkersCarInfo(data: Record<string, unknown>): {
     );
   }
 
-  // Sweep ANY additional non-empty unmapped fields across the entire payload
-  // so 100% of upstream data renders in styled cards — zero silent field loss.
+  // Sweep ANY unmapped non-empty fields dynamically so zero upstream data is dropped
   const mappedVd = new Set([
     'registrationNo', 'make', 'model', 'variant', 'rtoCode', 'rtoName',
     'dateOfRegistration', 'manufacturingYear', 'makeYear', 'registrationYear',
@@ -284,33 +323,38 @@ function parseWorkersCarInfo(data: Record<string, unknown>): {
     { id: 'additional-details', title: 'Additional Details', fields: extraFields },
   ].filter((s) => s.fields.length > 0);
 
+  const stats: HeroMeta['stats'] = [];
+  if (ccFormatted) stats.push({ label: 'Displacement', value: `${ccFormatted} cc` });
+  if (year) stats.push({ label: 'Model Year', value: year });
+  if (ownerCount) stats.push({ label: 'Owner Serial', value: `#${ownerCount}` });
+  if (seats) stats.push({ label: 'Capacity', value: `${seats} Seats` });
+
   return {
     sections,
     hero: {
       title: [make, model].filter(Boolean).join(' ') || 'Vehicle Record',
+      make,
+      model,
       variant,
       owner: cleanStr(cd.fullName),
       status: cleanStr(data.status),
-      chips: [fuel, year, rtoCombined, seats ? `${seats} Seats` : null, financier].filter(
-        Boolean
-      ) as string[],
+      chips: [fuel, rtoCombined, financier].filter(Boolean) as string[],
+      stats,
+      policyExpiry: computePolicyExpiry(odExpiry, tpExpiry),
     },
   };
 }
 
-/** Fallback parser for formatted text reports (`Key : Value` lines). */
 function parseTextReport(rawText: string): DossierSection[] {
   const lines = rawText.split(/\r?\n/);
   const sections: DossierSection[] = [];
   let current: DossierSection | null = null;
-
   const pushSection = (title: string) => {
     const clean = stripLeadingDecor(title);
     if (!clean || /vehicle\s+lookup\s+result/i.test(clean)) return;
     current = { id: clean.toLowerCase().replace(/[^a-z0-9]+/g, '-'), title: clean, fields: [] };
     sections.push(current);
   };
-
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line || /^[━─═\-_*]{4,}$/.test(line)) continue;
@@ -328,19 +372,19 @@ function parseTextReport(rawText: string): DossierSection[] {
   return sections.filter((s) => s.fields.length > 0);
 }
 
-/** Unified parser supporting Workers `car_info` JSON, generic JSON, and text reports. */
 function parseDossier(data: unknown): { sections: DossierSection[]; hero: HeroMeta } {
   const emptyHero: HeroMeta = {
     title: 'Vehicle Record',
+    make: '',
+    model: '',
     variant: null,
     owner: null,
     status: null,
     chips: [],
+    stats: [],
+    policyExpiry: null,
   };
-
-  if (!data || typeof data !== 'object') {
-    return { sections: [], hero: emptyHero };
-  }
+  if (!data || typeof data !== 'object') return { sections: [], hero: emptyHero };
 
   const rec = data as Record<string, unknown>;
   const structured = parseWorkersCarInfo(rec);
@@ -364,13 +408,14 @@ function parseDossier(data: unknown): { sections: DossierSection[]; hero: HeroMe
     return {
       sections: textSections,
       hero: {
+        ...emptyHero,
         title: [make, model].filter(Boolean).join(' ') || findVal(/make\/model/i) || 'Vehicle Record',
+        make,
+        model,
         variant: findVal(/^variant$/i),
         owner: findVal(/^name$/i),
         status: findVal(/^status$/i),
-        chips: [findVal(/^fuel$/i), findVal(/mfg year|year/i), findVal(/^rto$/i)].filter(
-          Boolean
-        ) as string[],
+        chips: [findVal(/^fuel$/i), findVal(/^rto$/i)].filter(Boolean) as string[],
       },
     };
   }
@@ -390,7 +435,6 @@ function parseDossier(data: unknown): { sections: DossierSection[]; hero: HeroMe
     }
     return out;
   };
-
   const fields = flattenObj(rec);
   return {
     sections: fields.length ? [{ id: 'overview', title: 'Overview', fields }] : [],
@@ -408,11 +452,14 @@ function sectionIcon(title: string) {
 }
 
 /**
- * Authenticated, token-gated Vehicle Registration OSINT console with rich
- * obsidian-crimson dossier cards, scanning animation, and one-click copy tools.
+ * Flagship obsidian-crimson Vehicle OSINT console featuring:
+ * - Free live Wikimedia Commons HD reference photo matching the exact make/model
+ * - Brushed metallic registration plate & real policy expiry progress indicator
+ * - Key displacement/year/owner/seating stat strip + full field sweep + Print/PDF export
  */
 export function VehicleOsintConsole() {
   const { user, isAuthenticated, appConfig, refreshAuth } = useAuth();
+  const { setLightboxImage } = useStore();
   const { showToast } = useToast();
 
   const [plate, setPlate] = useState('');
@@ -421,6 +468,9 @@ export function VehicleOsintConsole() {
   const [scanStageIdx, setScanStageIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ApiVehicleOsintResponse | null>(null);
+  const [vehiclePhoto, setVehiclePhoto] = useState<ApiVehicleImageResponse | null>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -445,6 +495,40 @@ export function VehicleOsintConsole() {
     [result]
   );
 
+  // Automatically fetch a free HD Wikimedia reference photo for the resolved make/model
+  useEffect(() => {
+    const make = parsed.hero?.make || '';
+    const model = parsed.hero?.model || '';
+    if (!result || (!make && !model)) {
+      setVehiclePhoto(null);
+      setPhotoLoading(false);
+      setPhotoError(false);
+      return;
+    }
+
+    let active = true;
+    setPhotoLoading(true);
+    setPhotoError(false);
+    setVehiclePhoto(null);
+
+    api.osint
+      .vehicleImage(make, model)
+      .then((res) => {
+        if (!active) return;
+        setVehiclePhoto(res.ok && res.imageUrl ? res : null);
+      })
+      .catch(() => {
+        if (active) setVehiclePhoto(null);
+      })
+      .finally(() => {
+        if (active) setPhotoLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [result, parsed.hero?.make, parsed.hero?.model]);
+
   const visibleSections =
     activeSection === 'all'
       ? parsed.sections
@@ -464,19 +548,16 @@ export function VehicleOsintConsole() {
       setError('Please sign in to run authorized vehicle lookups.');
       return;
     }
-
     if (tokenBalance < lookupCost) {
       setError(
         `Insufficient OSINT tokens. Each lookup costs ${lookupCost} tokens (your balance: ${tokenBalance}). Contact an admin to receive tokens.`
       );
       return;
     }
-
     if (!/^[A-Z0-9]{5,15}$/.test(normalizedPlate)) {
       setError('Enter a valid registration number (5–15 letters or digits, e.g. UP26R3009).');
       return;
     }
-
     if (!acceptedTerms) {
       setError('Confirm acceptance of the OSINT Terms & Acceptable Use Policy before querying.');
       return;
@@ -484,6 +565,8 @@ export function VehicleOsintConsole() {
 
     setLoading(true);
     setResult(null);
+    setVehiclePhoto(null);
+    setPhotoError(false);
     setActiveSection('all');
     try {
       const res = await api.osint.lookupVehicle({
@@ -539,14 +622,18 @@ export function VehicleOsintConsole() {
   const handleReset = () => {
     setPlate('');
     setResult(null);
+    setVehiclePhoto(null);
+    setPhotoError(false);
     setError(null);
     setActiveSection('all');
   };
 
+  const showPhotoPanel = Boolean((vehiclePhoto?.imageUrl && !photoError) || photoLoading);
+
   return (
     <div
       id="vehicle-lookup"
-      className="scroll-mt-28 overflow-hidden rounded-3xl border border-white/[0.09] bg-[#0b0204]/84 backdrop-blur-2xl"
+      className="scroll-mt-28 overflow-hidden rounded-3xl border border-white/[0.09] bg-[#0b0204]/86 backdrop-blur-2xl"
     >
       {/* Top crimson laser hairline */}
       <div className="corp-laser-line h-[1.5px] w-full opacity-75" aria-hidden="true" />
@@ -568,8 +655,8 @@ export function VehicleOsintConsole() {
                 </span>
               </div>
               <p className="mt-1 text-sm text-zinc-400">
-                Enter a vehicle registration number to retrieve a structured public-record dossier
-                through our authenticated server proxy.
+                Enter any registration number to compile a structured public-record dossier with
+                live model reference imagery and policy validity tracking.
               </p>
             </div>
           </div>
@@ -589,9 +676,8 @@ export function VehicleOsintConsole() {
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+        <form onSubmit={handleSubmit} className="mt-6 space-y-5 print:hidden">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
-            {/* Registration plate input */}
             <div className="ax-auth-input relative flex flex-1 items-center overflow-hidden rounded-2xl border border-white/12 bg-black/50 transition-all duration-200">
               <span className="flex h-full shrink-0 items-center border-r border-white/10 bg-white/[0.03] px-3.5 font-mono text-[10px] font-bold tracking-[0.16em] text-red-400 uppercase select-none">
                 REG
@@ -622,7 +708,6 @@ export function VehicleOsintConsole() {
               )}
             </div>
 
-            {/* Submit / Auth / Token gate button */}
             {!isAuthenticated ? (
               <Link
                 to="/signin?redirect=/osint"
@@ -683,7 +768,6 @@ export function VehicleOsintConsole() {
             </div>
           )}
 
-          {/* Explicit Terms & AUP confirmation */}
           <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-zinc-400 select-none">
             <input
               type="checkbox"
@@ -745,104 +829,126 @@ export function VehicleOsintConsole() {
           )}
         </AnimatePresence>
 
-        {/* Animated Architectural Dossier Results */}
+        {/* SHOWROOM VEHICLE DOSSIER RESULTS */}
         <AnimatePresence>
           {result && parsed.hero && (
             <motion.div
-              initial={{ opacity: 0, y: 18 }}
+              initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
               className="mt-8 space-y-5"
             >
-              {/* Stylized Vehicle Hero Card with corner ticks & ambient glow */}
-              <div className="relative overflow-hidden rounded-2xl border border-white/[0.1] bg-gradient-to-br from-[#190509]/95 via-[#0d0204]/95 to-[#060102] p-6 sm:p-7">
-                {/* Corner ticks */}
-                <span className="pointer-events-none absolute top-0 left-0 h-6 w-6 border-t border-l border-red-400/60" aria-hidden="true" />
-                <span className="pointer-events-none absolute top-0 right-0 h-6 w-6 border-t border-r border-red-400/60" aria-hidden="true" />
-                <span className="pointer-events-none absolute bottom-0 left-0 h-6 w-6 border-b border-l border-red-400/40" aria-hidden="true" />
-                <span className="pointer-events-none absolute right-0 bottom-0 h-6 w-6 border-r border-b border-red-400/40" aria-hidden="true" />
+              {/* 1. SPLIT SHOWROOM HERO STAGE */}
+              <div className="relative overflow-hidden rounded-3xl border border-white/[0.11] bg-gradient-to-br from-[#190509]/96 via-[#0d0204]/96 to-[#050102]">
+                {/* Corner reticles */}
+                <span className="pointer-events-none absolute top-0 left-0 z-20 h-7 w-7 border-t border-l border-red-400/70" aria-hidden="true" />
+                <span className="pointer-events-none absolute top-0 right-0 z-20 h-7 w-7 border-t border-r border-red-400/70" aria-hidden="true" />
+                <span className="pointer-events-none absolute bottom-0 left-0 z-20 h-7 w-7 border-b border-l border-red-400/45" aria-hidden="true" />
+                <span className="pointer-events-none absolute right-0 bottom-0 z-20 h-7 w-7 border-r border-b border-red-400/45" aria-hidden="true" />
 
-                {/* Soft breathing crimson glow */}
                 <div
-                  className="ax-orb-breathe pointer-events-none absolute -top-20 -right-16 h-56 w-56 rounded-full bg-red-600/20 blur-[70px]"
-                  aria-hidden="true"
-                />
-
-                <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-                  <div className="space-y-3">
-                    {/* Stylized metallic plate readout */}
-                    <motion.div
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ duration: 0.35, delay: 0.05 }}
-                      className="inline-flex items-center overflow-hidden rounded-lg border border-white/15 bg-black/75 shadow-[0_8px_28px_-14px_rgba(239,68,68,0.85)]"
-                    >
-                      <span className="border-r border-white/12 bg-red-500/20 px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-widest text-red-300">
-                        IND
-                      </span>
-                      <span className="px-4 py-1.5 font-mono text-base font-bold tracking-[0.22em] text-white tabular-nums sm:text-lg">
-                        {formatPlateDisplay(result.query)}
-                      </span>
-                    </motion.div>
-
-                    <motion.div
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.38, delay: 0.1 }}
-                    >
-                      <h4 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-                        {parsed.hero.title}
-                      </h4>
-                      {(parsed.hero.variant || parsed.hero.owner) && (
-                        <p className="mt-1.5 text-sm text-zinc-400">
-                          {parsed.hero.variant && (
-                            <span className="text-zinc-300">{parsed.hero.variant}</span>
-                          )}
-                          {parsed.hero.variant && parsed.hero.owner && (
-                            <span className="mx-2 text-zinc-600">·</span>
-                          )}
-                          {parsed.hero.owner && <span>{parsed.hero.owner}</span>}
-                        </p>
-                      )}
-                    </motion.div>
-
-                    {parsed.hero.chips.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {parsed.hero.chips.map((chip, idx) => (
-                          <motion.span
-                            key={chip}
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.25, delay: 0.14 + idx * 0.04 }}
-                            className="rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.1em] text-zinc-200 uppercase"
-                          >
-                            {chip}
-                          </motion.span>
-                        ))}
-                      </div>
+                  className={cn(
+                    'grid grid-cols-1 items-stretch',
+                    showPhotoPanel && 'lg:grid-cols-12'
+                  )}
+                >
+                  {/* Left Identity Column */}
+                  <div
+                    className={cn(
+                      'relative z-10 flex flex-col justify-between p-6 sm:p-8',
+                      showPhotoPanel ? 'lg:col-span-7' : 'w-full'
                     )}
-                  </div>
+                  >
+                    <div
+                      className="ax-orb-breathe pointer-events-none absolute -top-20 -left-16 h-56 w-56 rounded-full bg-red-600/20 blur-[74px]"
+                      aria-hidden="true"
+                    />
 
-                  <div className="flex flex-col items-start gap-3 lg:items-end">
-                    <div className="font-mono text-[10px] tracking-[0.12em] text-zinc-400 uppercase tabular-nums">
-                      {result.cached ? 'Cached' : 'Live'}
-                      {typeof result.latencyMs === 'number' && ` · ${result.latencyMs}ms`}
-                      {' · '}
-                      {new Date(result.fetchedAt).toLocaleTimeString()}
-                      {typeof result.tokensCharged === 'number' &&
-                        ` · -${result.tokensCharged} tokens`}
-                      {typeof result.remainingTokens === 'number' &&
-                        ` · Bal ${result.remainingTokens}`}
+                    <div className="relative z-10 space-y-4">
+                      {/* Brushed metallic IND registration plate */}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <motion.div
+                          initial={{ opacity: 0, x: -12 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ duration: 0.35, delay: 0.04 }}
+                          className="ax-plate-sheen inline-flex items-center rounded-lg border border-white/20 bg-gradient-to-b from-zinc-900 to-black shadow-[0_10px_30px_-14px_rgba(239,68,68,0.9)]"
+                        >
+                          <span className="border-r border-white/15 bg-gradient-to-b from-red-500/30 to-red-700/20 px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-[0.2em] text-red-200">
+                            IND
+                          </span>
+                          <span className="px-4 py-1.5 font-mono text-base font-bold tracking-[0.22em] text-white tabular-nums sm:text-lg">
+                            {formatPlateDisplay(result.query)}
+                          </span>
+                        </motion.div>
+
+                        <span className="font-mono text-[10px] tracking-[0.12em] text-zinc-400 uppercase tabular-nums">
+                          {result.cached ? 'Cached' : 'Live'}
+                          {typeof result.latencyMs === 'number' && ` · ${result.latencyMs}ms`}
+                          {typeof result.tokensCharged === 'number' &&
+                            ` · -${result.tokensCharged} tok`}
+                          {typeof result.remainingTokens === 'number' &&
+                            ` · Bal ${result.remainingTokens}`}
+                        </span>
+                      </div>
+
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.4, delay: 0.08 }}
+                      >
+                        <h4 className="font-display text-3xl leading-[1.06] font-extrabold tracking-tight sm:text-5xl">
+                          <span className="bg-gradient-to-r from-white via-zinc-100 to-rose-200 bg-clip-text text-transparent">
+                            {parsed.hero.title}
+                          </span>
+                        </h4>
+                        {(parsed.hero.variant || parsed.hero.owner) && (
+                          <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+                            {parsed.hero.variant && (
+                              <span className="font-medium text-zinc-200">
+                                {parsed.hero.variant}
+                              </span>
+                            )}
+                            {parsed.hero.variant && parsed.hero.owner && (
+                              <span className="mx-2 text-zinc-600">·</span>
+                            )}
+                            {parsed.hero.owner && <span>{parsed.hero.owner}</span>}
+                          </p>
+                        )}
+                      </motion.div>
+
+                      {parsed.hero.chips.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {parsed.hero.chips.map((chip, idx) => (
+                            <motion.span
+                              key={chip}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.25, delay: 0.14 + idx * 0.04 }}
+                              className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.1em] text-zinc-200 uppercase"
+                            >
+                              {chip}
+                            </motion.span>
+                          ))}
+                        </div>
+                      )}
+
+                      {result.note && (
+                        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs text-amber-200">
+                          <Info className="h-4 w-4 shrink-0 text-amber-400" />
+                          <span>{result.note}</span>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    {/* Action Row */}
+                    <div className="relative z-10 mt-6 flex flex-wrap items-center gap-2 print:hidden">
                       <button
                         type="button"
                         onClick={() =>
                           copyText(buildFormattedText(), 'report-txt', 'Formatted report')
                         }
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/12 px-3 py-1.5 text-[11px] font-semibold text-white transition hover:border-red-400/70 hover:bg-red-500/22"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/14 px-3.5 py-2 text-xs font-semibold text-white transition hover:border-red-400 hover:bg-red-500/24"
                       >
                         {copiedKey === 'report-txt' ? (
                           <Check className="h-3.5 w-3.5 text-red-300" />
@@ -853,27 +959,146 @@ export function VehicleOsintConsole() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white"
+                      >
+                        <Printer className="h-3.5 w-3.5 text-red-400" />
+                        Print / PDF
+                      </button>
+                      <button
+                        type="button"
                         onClick={handleReset}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-transparent px-3 py-1.5 text-[11px] font-semibold text-zinc-400 transition hover:border-white/25 hover:text-white"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-transparent px-3.5 py-2 text-xs font-semibold text-zinc-400 transition hover:border-white/25 hover:text-white"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         Clear
                       </button>
                     </div>
                   </div>
+
+                  {/* Right Exact Model Photo Column (Wikimedia Commons free API) */}
+                  {showPhotoPanel && (
+                    <div className="relative min-h-[240px] overflow-hidden border-t border-white/[0.08] bg-black lg:col-span-5 lg:min-h-[300px] lg:border-t-0 lg:border-l">
+                      {photoLoading && !vehiclePhoto && (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#160407] to-[#080102] p-6">
+                          <Loader2 className="h-5 w-5 animate-spin text-red-400" />
+                          <span className="font-mono text-[10px] tracking-[0.16em] text-zinc-500 uppercase">
+                            Fetching model image
+                          </span>
+                        </div>
+                      )}
+
+                      {vehiclePhoto?.imageUrl && !photoError && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxImage({
+                              src: vehiclePhoto.imageUrl!,
+                              alt: vehiclePhoto.title || parsed.hero!.title,
+                            })
+                          }
+                          className="group/photo relative block h-full w-full text-left"
+                          aria-label={`Zoom ${vehiclePhoto.title || parsed.hero.title} reference photo`}
+                        >
+                          <img
+                            src={vehiclePhoto.imageUrl}
+                            alt={vehiclePhoto.title || parsed.hero.title}
+                            onError={() => setPhotoError(true)}
+                            className="ax-vehicle-photo-drift h-full w-full object-cover"
+                          />
+                          {/* Atmospheric obsidian-crimson edge blend */}
+                          <div
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090204] via-transparent to-[#090204]/30 lg:bg-gradient-to-r lg:from-[#0d0204] lg:via-transparent lg:to-transparent"
+                            aria-hidden="true"
+                          />
+                          <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 font-mono text-[9.5px] font-semibold tracking-wider text-zinc-100 uppercase backdrop-blur-md transition group-hover/photo:border-red-400/60 group-hover/photo:bg-red-500/80">
+                            <Expand className="h-3 w-3" />
+                            Zoom
+                          </span>
+                          <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate font-display text-xs font-bold text-white drop-shadow">
+                                {vehiclePhoto.title || parsed.hero.title}
+                              </p>
+                              <p className="font-mono text-[9.5px] tracking-[0.1em] text-zinc-400 uppercase">
+                                Reference Model · Wikimedia
+                              </p>
+                            </div>
+                          </div>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {result.note && (
-                  <div className="relative z-10 mt-5 flex items-center gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-4 py-2.5 text-xs text-amber-200">
-                    <Info className="h-4 w-4 shrink-0 text-amber-400" />
-                    <span>{result.note}</span>
+                {/* Real Key Metrics Strip */}
+                {parsed.hero.stats.length > 0 && (
+                  <div className="grid grid-cols-2 border-t border-white/[0.08] bg-black/35 sm:grid-cols-4">
+                    {parsed.hero.stats.map((st, idx) => (
+                      <div
+                        key={st.label}
+                        className={cn(
+                          'px-5 py-3.5',
+                          idx % 2 === 1 && 'border-l border-white/[0.07]',
+                          idx >= 2 && 'border-t border-white/[0.07] sm:border-t-0 sm:border-l'
+                        )}
+                      >
+                        <p className="flex items-center gap-1.5 font-mono text-[9.5px] font-medium tracking-[0.14em] text-zinc-500 uppercase">
+                          {idx === 0 && <Gauge className="h-3 w-3 text-red-400/80" />}
+                          {st.label}
+                        </p>
+                        <p className="mt-1 font-display text-lg font-bold text-white tabular-nums">
+                          {st.value}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Real Policy Expiry Validity Bar */}
+                {parsed.hero.policyExpiry && (
+                  <div className="border-t border-white/[0.08] bg-[#0a0203]/85 px-6 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-2 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-zinc-300 uppercase">
+                        <ShieldCheck
+                          className={cn(
+                            'h-3.5 w-3.5',
+                            parsed.hero.policyExpiry.expired ? 'text-red-400' : 'text-zinc-200'
+                          )}
+                        />
+                        {parsed.hero.policyExpiry.label} · {parsed.hero.policyExpiry.dateStr}
+                      </span>
+                      <span
+                        className={cn(
+                          'font-mono text-[11px] font-bold tracking-[0.06em] tabular-nums',
+                          parsed.hero.policyExpiry.expired ? 'text-red-300' : 'text-white'
+                        )}
+                      >
+                        {parsed.hero.policyExpiry.expired
+                          ? `Expired ${Math.abs(parsed.hero.policyExpiry.daysDelta)}d ago`
+                          : `${parsed.hero.policyExpiry.daysDelta} days remaining`}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                      <motion.div
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: parsed.hero.policyExpiry.progressPct / 100 }}
+                        transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+                        className={cn(
+                          'h-full origin-left rounded-full',
+                          parsed.hero.policyExpiry.expired
+                            ? 'bg-gradient-to-r from-red-700 to-red-400'
+                            : 'bg-gradient-to-r from-red-500 via-rose-300 to-white'
+                        )}
+                      />
+                    </div>
                   </div>
                 )}
               </div>
 
-              {/* Section filter tabs */}
+              {/* 2. Section filter tabs */}
               {parsed.sections.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-black/45 p-1">
+                <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-black/45 p-1 print:hidden">
                   <button
                     type="button"
                     onClick={() => setActiveSection('all')}
@@ -917,8 +1142,8 @@ export function VehicleOsintConsole() {
                 </div>
               )}
 
-              {/* Sectioned Dossier Cards with spotlight hairline cells */}
-              {visibleSections.length > 0 ? (
+              {/* 3. Sectioned Dossier Cards (every non-empty field rendered in UI) */}
+              {visibleSections.length > 0 && (
                 <div className="space-y-4">
                   {visibleSections.map((section, sIdx) => {
                     const Icon = sectionIcon(section.title);
@@ -960,11 +1185,7 @@ export function VehicleOsintConsole() {
                                   className={cn(
                                     'mt-1 break-words text-sm font-medium',
                                     field.mono && 'font-mono tracking-[0.04em] tabular-nums',
-                                    field.tone === 'alert'
-                                      ? 'text-red-300'
-                                      : field.tone === 'ok'
-                                        ? 'text-zinc-100'
-                                        : 'text-zinc-100'
+                                    field.tone === 'alert' ? 'text-red-300' : 'text-zinc-100'
                                   )}
                                 >
                                   {field.value}
@@ -976,7 +1197,7 @@ export function VehicleOsintConsole() {
                                   copyText(field.value, `${section.id}-${idx}`, field.label)
                                 }
                                 aria-label={`Copy ${field.label}`}
-                                className="relative z-10 mt-1 shrink-0 rounded-md p-1.5 text-zinc-500 opacity-0 transition group-hover/field:opacity-100 hover:bg-white/10 hover:text-white"
+                                className="relative z-10 mt-1 shrink-0 rounded-md p-1.5 text-zinc-500 opacity-0 transition group-hover/field:opacity-100 hover:bg-white/10 hover:text-white print:hidden"
                               >
                                 {copiedKey === `${section.id}-${idx}` ? (
                                   <Check className="h-3.5 w-3.5 text-red-400" />
@@ -991,10 +1212,6 @@ export function VehicleOsintConsole() {
                     );
                   })}
                 </div>
-              ) : (
-                <pre className="max-h-80 overflow-auto rounded-2xl border border-white/[0.08] bg-black/50 p-5 font-mono text-xs leading-relaxed text-zinc-300">
-                  {JSON.stringify(result.data, null, 2)}
-                </pre>
               )}
             </motion.div>
           )}

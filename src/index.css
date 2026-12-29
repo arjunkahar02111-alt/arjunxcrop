@@ -936,6 +936,73 @@ body.lightbox-open .mobile-dock-root {
   animation: ax-orb-breathe 5.2s ease-in-out infinite;
 }
 
+/* Slow cinematic Ken Burns drift on fetched vehicle model photos */
+@keyframes ax-vehicle-drift {
+  0% {
+    transform: scale(1.0) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1%, -0.6%, 0);
+  }
+  100% {
+    transform: scale(1.0) translate3d(0, 0, 0);
+  }
+}
+
+.ax-vehicle-photo-drift {
+  animation: ax-vehicle-drift 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Subtle diagonal chrome sheen across stylized IND registration plate */
+.ax-plate-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.ax-plate-sheen::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -35%;
+  width: 34%;
+  background: linear-gradient(108deg, transparent 0%, rgba(255, 255, 255, 0.28) 50%, transparent 100%);
+  transform: translateX(-140%) skewX(-20deg);
+  animation: badge-sheen-flash 5.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Executive print / PDF export layout for Vehicle OSINT dossiers */
+@media print {
+  header.site-header,
+  footer,
+  .site-support-root,
+  .mobile-dock-root,
+  .blaze-backdrop,
+  .blaze-grid,
+  .blaze-grain {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  #vehicle-lookup {
+    border: 1px solid #d4d4d8 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    box-shadow: none !important;
+  }
+
+  #vehicle-lookup * {
+    color: #111111 !important;
+    background: transparent !important;
+    border-color: #e4e4e7 !important;
+  }
+}
+
 /* Crisp typography polish across the storefront */
 body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
