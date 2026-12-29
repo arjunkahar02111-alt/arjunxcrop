@@ -261,23 +261,26 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Infinite horizontal capability ribbon */}
+      {/* Architectural capability bar */}
       <BrandMarquee />
 
       {/* 2. CUSTOMER REVIEWS MARQUEE */}
       <section id="reviews" className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0.92, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.55 }}
+          viewport={{ once: true, amount: 'some' }}
+          transition={{ duration: 0.45 }}
           className="text-center"
         >
-          <span className="inline-flex items-center gap-2 rounded-full border border-red-500/25 bg-red-500/10 px-3.5 py-1 text-[11px] font-bold tracking-[0.2em] text-red-300 uppercase">
-            <Star className="h-3 w-3 fill-red-400 text-red-400" />
-            {t.reviewsBadge}
-          </span>
-          <h2 className="mt-5 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+          <div className="inline-flex items-center gap-3">
+            <span className="h-px w-8 bg-gradient-to-r from-transparent to-red-500/80" aria-hidden="true" />
+            <span className="font-mono text-[11px] font-semibold tracking-[0.28em] text-zinc-400 uppercase">
+              {t.reviewsBadge}
+            </span>
+            <span className="h-px w-8 bg-gradient-to-l from-transparent to-red-500/80" aria-hidden="true" />
+          </div>
+          <h2 className="font-display mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
             Trusted by <span className="blaze-text-gradient">builders</span> worldwide
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-sm text-zinc-400 sm:text-base">

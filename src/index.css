@@ -829,7 +829,22 @@ body.lightbox-open .mobile-dock-root {
   transform: scaleX(1);
 }
 
-/* Pointer-following crimson glow wash behind marquee */
+/* Expanding crimson top hairline for static capability bar cells */
+.ax-cap-rule {
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ax-cap-cell:hover .ax-cap-rule {
+  transform: scaleX(1);
+}
+
+.ax-cap-cell:hover {
+  background: rgba(239, 68, 68, 0.045);
+}
+
+/* Pointer-following crimson glow wash behind capability bar */
 .marquee-spotlight {
   opacity: 0;
   background: radial-gradient(
