@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -1380,10 +1381,17 @@ export function AdminPage() {
         )}
       </div>
 
-      {/* USER DETAIL MODAL */}
-      <AnimatePresence>
-        {selectedUser && (
-          <div className="fixed inset-0 z-[560] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      {/* USER DETAIL & ORDER MODALS (portaled to document.body above navbar & any card stack) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <AnimatePresence>
+              {selectedUser && (
+                <div
+                  className="fixed inset-0 z-[900] flex items-center justify-center p-4 sm:p-6"
+                  role="dialog"
+                  aria-modal="true"
+                >
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1595,7 +1603,7 @@ export function AdminPage() {
       {/* ORDER MANAGE MODAL */}
       <AnimatePresence>
         {selectedOrder && (
-          <div className="fixed inset-0 z-[560] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="fixed inset-0 z-[900] flex items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1690,6 +1698,9 @@ export function AdminPage() {
           </div>
         )}
       </AnimatePresence>
+          </>,
+          document.body
+        )}
     </section>
   );
 }

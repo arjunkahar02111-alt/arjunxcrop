@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, CheckCircle2, Copy, Loader2, Lock, ShieldCheck, X } from 'lucide-react';
@@ -186,11 +187,13 @@ export function CheckoutModal({
     }
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-[540] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[900] flex items-center justify-center p-4 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label="Checkout"
@@ -365,6 +368,7 @@ export function CheckoutModal({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }

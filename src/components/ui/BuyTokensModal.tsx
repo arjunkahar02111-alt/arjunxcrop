@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -129,11 +130,13 @@ export function BuyTokensModal({ open, onClose }: BuyTokensModalProps) {
     }
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-[650] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[900] flex items-center justify-center p-4 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label="Buy OSINT Tokens"
@@ -396,6 +399,7 @@ export function BuyTokensModal({ open, onClose }: BuyTokensModalProps) {
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
