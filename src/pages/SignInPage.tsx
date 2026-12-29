@@ -168,8 +168,8 @@ export function SignInPage() {
       provider === 'discord' ? appConfig.discordOAuthEnabled : appConfig.googleOAuthEnabled;
     if (!enabled) {
       showToast({
-        title: `${provider === 'discord' ? 'Discord' : 'Google'} sign-in not enabled yet`,
-        description: `Add ${provider.toUpperCase()}_CLIENT_ID & ${provider.toUpperCase()}_CLIENT_SECRET in Vercel → Environment Variables and redeploy.`,
+        title: `${provider === 'discord' ? 'Discord' : 'Google'} sign-in unavailable`,
+        description: `Sign-in with ${provider === 'discord' ? 'Discord' : 'Google'} is temporarily unavailable. Please use email and password.`,
         variant: 'info',
       });
       return;

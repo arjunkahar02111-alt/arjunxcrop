@@ -236,6 +236,17 @@ export function HomePage() {
               <img
                 src="/hero/blaze-character.jpg"
                 alt="ArjunXCorporation futuristic cyber mascot key art"
+                loading="eager"
+                decoding="async"
+                fetchPriority="high"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.retried) return;
+                  img.dataset.retried = '1';
+                  window.setTimeout(() => {
+                    img.src = `/hero/blaze-character.jpg?r=${Date.now()}`;
+                  }, 350);
+                }}
                 className="hero-character-float mx-auto w-full object-contain"
                 style={{
                   filter: 'contrast(1.06)',

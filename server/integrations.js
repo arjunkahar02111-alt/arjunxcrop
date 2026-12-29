@@ -263,7 +263,7 @@ export async function lookupVehicleOsint(rawNumber) {
         status: 502,
         code: 'OSINT_CHALLENGE_BLOCKED',
         error:
-          'Upstream API host returned a JavaScript browser-check page instead of API data. Host vehicle2.php on a server/VPS without forced browser verification, or use a direct JSON endpoint. No tokens were charged.',
+          'The configured upstream lookup provider returned a browser verification page instead of API data. Configure a direct API host without forced browser checks. No tokens were charged.',
       };
     }
 
